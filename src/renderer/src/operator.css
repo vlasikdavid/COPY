@@ -165,6 +165,7 @@ main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .next { opacity: 0.85; }
 .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .controls button { height: 52px; font-weight: 600; font-size: 15px; }
+.controls .blackout { grid-column: 1 / -1; height: 36px; font-weight: 500; font-size: 13px; }
 .controls [aria-pressed='true'] { background: var(--live); color: #230404; }
 kbd { font: 12px 'Golos Text Variable', sans-serif; padding: 0 6px; border: 1px solid currentColor; border-radius: 4px; opacity: 0.65; }
 .active-alert { display: flex; align-items: center; justify-content: space-between; padding: 4px 4px 4px 12px; background: var(--raised); border-radius: 7px; }

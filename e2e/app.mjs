@@ -73,7 +73,7 @@ let output
 const live = () => output.locator('[data-live-body]')
 
 await step('вивід у вікні', async () => {
-  await page.getByRole('button', { name: 'Екрани' }).click()
+  await page.getByRole('button', { name: 'Екрани', exact: true }).click()
   const opened = app.waitForEvent('window')
   await page.getByRole('button', { name: 'Відкрити вивід у вікні' }).click()
   output = await opened
@@ -97,6 +97,38 @@ await step('пісня: натиснув куплет, він на екрані'
   await live().getByText('Молимось').waitFor()
   await page.keyboard.press('ArrowLeft')
   await live().getByText('Світлом науки').waitFor()
+})
+
+await step('очищення лишає фон, чорний і погасити всі екрани', async () => {
+  const bg = output.locator('[data-live-bg]')
+  const pixel = () => output.evaluate(async () => getComputedStyle(document.querySelector('.black')).opacity)
+  await page.keyboard.press('F2')
+  await live().waitFor({ state: 'detached' })
+  await output.waitForTimeout(600)
+  assert.equal(await bg.count(), 1, 'фон має лишитися після «Прибрати»')
+  await shot(output, 'cleared')
+  await page.keyboard.press('KeyB')
+  await output.waitForTimeout(500)
+  assert.equal(await pixel(), '1', 'екран має бути чорним')
+  await page.keyboard.press('ArrowRight')
+  await live().getByText('Боже великий').waitFor()
+  await output.waitForTimeout(500)
+  assert.equal(await pixel(), '0')
+  await page.keyboard.press('Control+Shift+KeyB')
+  await output.locator('.black.on').waitFor({ state: 'attached' })
+  await page.keyboard.press('Control+Shift+KeyB')
+  await output.locator('.black:not(.on)').waitFor({ state: 'attached' })
+  // Фон очікування замінює фон останнього слайда
+  await page.getByRole('button', { name: 'Теми' }).click()
+  await page.getByRole('button', { name: 'Сторінка' }).click()
+  await page.getByRole('button', { name: 'Зробити фоном очікування' }).click()
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('KeyC')
+  await live().waitFor({ state: 'detached' })
+  await output.waitForTimeout(600)
+  assert.equal(await bg.locator('.bg > div').evaluate((e) => getComputedStyle(e).backgroundColor), 'rgb(244, 239, 228)')
+  await page.keyboard.press('ArrowRight')
+  await live().getByText('Боже великий').waitFor()
 })
 
 await step('чорний екран і очищення', async () => {
@@ -217,7 +249,7 @@ await step('другий екран: зала і сцена', async () => {
     screen.getAllDisplays = () => [...real(), { ...real()[0], id: 777, label: 'Проєктор', bounds, size: { width: 1280, height: 720 } }]
     BrowserWindow.getAllWindows().forEach((w) => w.emit('moved'))
   })
-  await page.getByRole('button', { name: 'Екрани' }).click()
+  await page.getByRole('button', { name: 'Екрани', exact: true }).click()
   const select = page.getByLabel('Що показувати на екрані Проєктор')
   for (const [role, sel] of [['main', '.stage'], ['stage', '.confidence']]) {
     const opened = app.waitForEvent('window')

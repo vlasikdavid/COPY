@@ -27,7 +27,8 @@ function Confidence({ live }: { live: LiveState }) {
       </header>
       <div className="now"><TextView text={words(live.slide)} footer="" theme={stageTheme} /></div>
       <div className="then">{words(live.next)}</div>
-      {live.alert && (
+      {live.blackout && <div className="black on" />}
+      {live.alert && !live.blackout && (
         <div className="note" style={{ color: live.alert.textColor, background: live.alert.background }}>
           {live.alert.text}
         </div>

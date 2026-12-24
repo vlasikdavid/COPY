@@ -2,7 +2,7 @@ import { formatRef } from '../../shared/bible'
 import { splitLines, versePages } from '../../shared/paging'
 import { parseSong } from '../../shared/text'
 import type {
-  Background, BibleOpen, CustomDeck, CustomSlide, Library, MediaItem, PlanItem, ResolvedBackground, ResolvedElement, ResolvedTheme, Slide, Theme
+  Backdrop, Background, BibleOpen, CustomDeck, CustomSlide, Library, MediaItem, PlanItem, ResolvedBackground, ResolvedElement, ResolvedTheme, Slide, Theme
 } from '../../shared/types'
 
 /** Те, що відкрито в центрі. Елемент плану без власного id. */
@@ -56,6 +56,12 @@ export function resolveSlide(slide: CustomSlide, media: MediaItem[]): Slide {
 export function themeFor(lib: Library, id: string | null, fallback: string): ResolvedTheme {
   const t = lib.themes.find((x) => x.id === id) ?? lib.themes.find((x) => x.id === fallback) ?? lib.themes[0]
   return resolveTheme(t, lib.media)
+}
+
+/** Фон очікування з налаштувань або null, якщо його не вибрано. */
+export function idleBackdrop(lib: Library): Backdrop | null {
+  const t = lib.themes.find((x) => x.id === lib.settings.idleThemeId)
+  return t ? { background: resolveBackground(t.background, lib.media), dim: t.dim } : null
 }
 
 function songSlides(text: string, key: string, theme: ResolvedTheme, maxLines: number): DeckSlide[] {

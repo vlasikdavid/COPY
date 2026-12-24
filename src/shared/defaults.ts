@@ -43,6 +43,7 @@ export const defaultSettings: Settings = {
   transitionMs: 400,
   songThemeId: 'dawn',
   bibleThemeId: 'scripture',
+  idleThemeId: null,
   translation: 'kp',
   safeMode: false,
   outputs: [],
@@ -124,8 +125,10 @@ And grace will lead me home.`
 export const emptyLive: LiveState = {
   key: null,
   slide: null,
+  backdrop: null,
   next: null,
   black: false,
+  blackout: false,
   alert: null,
   timer: defaultTimer,
   transition: defaultSettings.transition,

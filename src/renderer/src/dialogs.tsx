@@ -103,7 +103,7 @@ export function ThemesDialog({ lib, save, onClose }: { lib: Library; save: Save;
     save({ themes: [...lib.themes, copy] })
     setId(copy.id)
   }
-  const inUse = theme.id === lib.settings.songThemeId || theme.id === lib.settings.bibleThemeId
+  const inUse = theme.id === lib.settings.idleThemeId || theme.id === lib.settings.songThemeId || theme.id === lib.settings.bibleThemeId
   return (
     <Modal wide title="Теми" onClose={onClose}>
       <div className="themes">
@@ -161,6 +161,7 @@ export function ThemesDialog({ lib, save, onClose }: { lib: Library; save: Save;
           <div className="tools">
             <button disabled={theme.id === lib.settings.songThemeId} onClick={() => save({ settings: { ...lib.settings, songThemeId: theme.id } })}>{theme.id === lib.settings.songThemeId ? 'Стандартна для пісень' : 'Зробити для пісень'}</button>
             <button disabled={theme.id === lib.settings.bibleThemeId} onClick={() => save({ settings: { ...lib.settings, bibleThemeId: theme.id } })}>{theme.id === lib.settings.bibleThemeId ? 'Стандартна для Біблії' : 'Зробити для Біблії'}</button>
+            <button aria-pressed={theme.id === lib.settings.idleThemeId} title="Фон, який видно, коли тексту на екрані немає" onClick={() => save({ settings: { ...lib.settings, idleThemeId: theme.id === lib.settings.idleThemeId ? null : theme.id } })}>{theme.id === lib.settings.idleThemeId ? 'Прибрати фон очікування' : 'Зробити фоном очікування'}</button>
             <button className="icon end" aria-label="Зробити копію" title="Зробити копію" onClick={() => add(theme, `${theme.name}, копія`)}><Copy size={16} /></button>
             <button
               className="icon"
@@ -327,7 +328,8 @@ export function SettingsDialog({ lib, save, importFolder, onClose }: { lib: Libr
         <dt>→ або пробіл</dt><dd>наступний слайд</dd>
         <dt>←</dt><dd>попередній слайд</dd>
         <dt>B</dt><dd>чорний екран</dd>
-        <dt>C</dt><dd>прибрати текст</dd>
+        <dt>C або F2</dt><dd>прибрати текст, фон лишається</dd>
+        <dt>Ctrl/⌘ + Shift + B</dt><dd>погасити всі екрани</dd>
         <dt>Alt + ↑ ↓</dt><dd>перемістити вибране в плані</dd>
       </dl>
     </Modal>

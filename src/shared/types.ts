@@ -120,6 +120,8 @@ export interface Settings {
   transitionMs: number
   songThemeId: string
   bibleThemeId: string
+  /** Тема, фон якої видно, коли на екрані немає тексту. null: лишається фон останнього слайда */
+  idleThemeId: string | null
   translation: string
   safeMode: boolean
   outputs: SavedOutput[]
@@ -156,6 +158,11 @@ export interface ResolvedTheme extends Omit<Theme, 'background'> {
 }
 
 export type ResolvedBackground = ResolvedTheme['background']
+
+export interface Backdrop {
+  background: ResolvedBackground
+  dim: number
+}
 
 export type ResolvedElement =
   | Extract<SlideElement, { type: 'text' | 'shape' }>
@@ -201,8 +208,13 @@ export interface Timer {
 export interface LiveState {
   key: string | null
   slide: Slide | null
+  /** Фон, який лишається на екрані, коли тексту немає */
+  backdrop: Backdrop | null
   next: Slide | null
+  /** Чорний екран у залі */
   black: boolean
+  /** Чорні всі екрани, разом зі сценою */
+  blackout: boolean
   alert: Alert | null
   timer: Timer
   transition: Transition

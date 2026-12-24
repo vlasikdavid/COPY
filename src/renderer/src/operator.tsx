@@ -3,12 +3,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { BibleOpen, CustomDeck, HistoryItem, ImportedSong, ImportResult, Library, LiveState, MediaItem, OutputsState, PlanItem, Song, TranslationInfo } from '../../shared/types'
 import { formatRef } from '../../shared/bible'
-import { buildDeck, type Chapter, type DeckSlide, type Open } from './deck'
+import { buildDeck, idleBackdrop, type Chapter, type DeckSlide, type Open } from './deck'
 import { newDeck, SlideEditor } from './editor'
 import { ListeningPanel, useListening, type Detection } from './listening'
 import { AlertDialog, ImportedDialog, OutputsDialog, SettingsDialog, SongDialog, SpeechDialog, TextDialog, ThemesDialog, TimerDialog } from './dialogs'
 import { BibleTab, DecksTab, MediaTab, PlanTab, SongsTab, type Tab } from './library'
-import { LiveView, Thumb, TimerText } from './slides'
+import { backgroundOf, LiveView, Thumb, TimerText } from './slides'
 import { CrashGuard, Empty, Segmented } from './ui'
 import './slide.css'
 import './operator.css'
@@ -27,6 +27,8 @@ const TABS: [Tab, string, typeof Music][] = [
   ['decks', 'Слайди', Presentation],
   ['media', 'Медіа', Image]
 ]
+
+const MOD = navigator.userAgent.includes('Mac') ? '⌘' : 'Ctrl '
 
 function App({ initial, initialLive, initialOutputs }: { initial: Library; initialLive: LiveState; initialOutputs: OutputsState }) {
   const [lib, setLib] = useState(initial)
@@ -158,7 +160,14 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
   const show = (i: number): void => {
     const s = deck?.slides[i]
     if (!s) return
-    update({ key: s.key, slide: s.slide, next: deck.slides[i + 1]?.slide ?? null, black: false })
+    update({
+      key: s.key,
+      slide: s.slide,
+      backdrop: backgroundOf(s.slide) ?? liveRef.current.backdrop,
+      next: deck.slides[i + 1]?.slide ?? null,
+      black: false,
+      blackout: false
+    })
     remember(deck.title, s)
     grid.current?.querySelector(`[data-key="${CSS.escape(s.key)}"]`)?.scrollIntoView({ block: 'nearest' })
   }
@@ -193,11 +202,28 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
   }, [open])
 
   const black = (): void => update({ black: !liveRef.current.black })
-  const clear = (): void => update({ key: null, slide: null, next: null })
+  const blackout = (): void => update({ blackout: !liveRef.current.blackout })
+  const idle = useMemo(() => idleBackdrop(lib), [lib.themes, lib.media, lib.settings.idleThemeId])
+  /** Прибирає лише текст: на екрані лишається фон очікування або фон останнього слайда. */
+  const clear = (): void => update({ key: null, slide: null, next: null, backdrop: idle ?? liveRef.current.backdrop })
+  // Фон очікування видно одразу після запуску і після зміни теми, якщо тексту на екрані немає.
+  const idleKey = JSON.stringify(idle)
+  useEffect(() => {
+    if (idle && !liveRef.current.slide) update({ backdrop: idle })
+  }, [idleKey])
 
   const keys = useRef<(e: KeyboardEvent) => void>(() => {})
   keys.current = (e) => {
     const t = e.target as HTMLElement
+    if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.code === 'KeyB') {
+      e.preventDefault()
+      if (!e.repeat) blackout()
+      return
+    }
+    if (e.code === 'F2' && !dialog) {
+      e.preventDefault()
+      return clear()
+    }
     if (dialog || e.metaKey || e.ctrlKey || e.altKey || t.closest('input, textarea, select')) return
     const action: Record<string, () => void> = {
       ArrowRight: () => step(1),
@@ -361,10 +387,11 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
           <h2>Зараз на екрані</h2>
           <button className={`status ${isOut ? 'on' : ''}`} onClick={() => setDialog({ kind: 'outputs' })}>{isOut ? 'Вивід увімкнено' : 'Вивід вимкнено'}</button>
         </div>
-        <div className={`thumb big ${live.slide && !live.black ? 'live' : ''}`}><LiveView live={live} sound={false} /></div>
+        <div className={`thumb big ${live.slide && !live.black && !live.blackout ? 'live' : ''}`}><LiveView live={live} sound={false} /></div>
         <div className="controls">
           <button aria-pressed={live.black} className="black-btn" onClick={black}>Чорний<kbd>B</kbd></button>
-          <button disabled={!live.slide} onClick={clear}>Прибрати<kbd>C</kbd></button>
+          <button disabled={!live.slide} title="Прибирає текст, фон лишається (C або F2)" onClick={clear}>Прибрати<kbd>C</kbd></button>
+          <button aria-pressed={live.blackout} className="blackout" title="Гасить усі екрани, разом зі сценою" onClick={blackout}>Погасити всі екрани<kbd>{MOD}⇧B</kbd></button>
         </div>
         {live.alert && (
           <div className="active-alert">

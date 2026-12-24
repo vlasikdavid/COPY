@@ -1,6 +1,6 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { formatTimer, timerValue } from '../../shared/timer'
-import type { Alert, LiveState, ResolvedBackground, ResolvedElement, Slide, Timer } from '../../shared/types'
+import type { Alert, Backdrop, LiveState, ResolvedBackground, ResolvedElement, Slide, Timer } from '../../shared/types'
 
 export const mediaUrl = (file: string): string => `svitlo-media://media/${encodeURIComponent(file)}`
 
@@ -138,7 +138,7 @@ function SlideBody({ slide, sound, still = false }: { slide: Slide; sound: boole
   )
 }
 
-const backgroundOf = (s: Slide | null): { background: ResolvedBackground; dim: number } | null =>
+export const backgroundOf = (s: Slide | null): Backdrop | null =>
   s?.type === 'text' ? { background: s.theme.background, dim: s.theme.dim } : s?.type === 'canvas' ? { background: s.background, dim: 0 } : null
 
 /** Нерухомий слайд для сітки: без анімацій і без відтворення відео. */
@@ -182,30 +182,31 @@ function AlertView({ alert }: { alert: Alert }) {
   )
 }
 
-interface Shown {
+interface Shown<T> {
   id: string
-  slide: Slide | null
+  value: T
 }
 
 /** Тримає попередній стан, доки триває перехід. */
-function useLayers(id: string, slide: Slide | null, ms: number): { current: Shown; previous: Shown | null } {
-  const [state, setState] = useState<{ current: Shown; previous: Shown | null }>({ current: { id, slide }, previous: null })
-  if (state.current.id !== id) setState({ current: { id, slide }, previous: state.current })
+function useLayers<T>(id: string, value: T, ms: number): { current: Shown<T>; previous: Shown<T> | null } {
+  const [state, setState] = useState<{ current: Shown<T>; previous: Shown<T> | null }>({ current: { id, value }, previous: null })
+  if (state.current.id !== id) setState({ current: { id, value }, previous: state.current })
   useEffect(() => {
     if (!state.previous) return
     const t = setTimeout(() => setState((s) => ({ ...s, previous: null })), ms)
     return () => clearTimeout(t)
   }, [state.current.id, ms])
-  return state.current.id === id ? state : { current: { id, slide }, previous: state.current }
+  return state.current.id === id ? state : { current: { id, value }, previous: state.current }
 }
 
 /** Те, що бачить зала. Один компонент для вікна виводу і для монітора оператора. */
 export function LiveView({ live, sound }: { live: LiveState; sound: boolean }) {
   const { slide, transition } = live
   const ms = transition === 'cut' ? 0 : live.transitionMs
-  const back = backgroundOf(slide)
+  // Після «Прибрати» тексту немає, а фон лишається. Медіа на весь екран фону не потребує.
+  const back = slide ? backgroundOf(slide) : live.backdrop
   // Фон має власний ключ: між куплетами з однаковою темою він не блимає.
-  const bg = useLayers(back ? JSON.stringify(back) : '', back ? slide : null, ms)
+  const bg = useLayers(back ? JSON.stringify(back) : '', back, ms)
   const body = useLayers(slide ? JSON.stringify([live.key, slide]) : '', slide, ms)
   const enter = ms ? `enter-${transition}` : ''
 
@@ -213,20 +214,20 @@ export function LiveView({ live, sound }: { live: LiveState; sound: boolean }) {
     <div className="stage" style={{ ['--ms' as string]: `${ms}ms` }}>
       {[bg.previous, bg.current].map(
         (l) =>
-          l?.slide && (
-            <div key={l.id} className={`layer ${l === bg.current ? (ms ? 'enter-fade' : '') : bg.current.slide ? '' : 'leave'}`}>
-              <BackgroundView {...backgroundOf(l.slide)!} still={false} />
+          l?.value && (
+            <div key={l.id} data-live-bg className={`layer ${l === bg.current ? (ms ? 'enter-fade' : '') : bg.current.value ? '' : 'leave'}`}>
+              <BackgroundView {...l.value} still={false} />
             </div>
           )
       )}
-      {ms > 0 && body.previous?.slide && (
+      {ms > 0 && body.previous?.value && (
         <div key={`out${body.previous.id}`} className="layer leave">
-          <SlideBody slide={body.previous.slide} sound={false} />
+          <SlideBody slide={body.previous.value} sound={false} />
         </div>
       )}
-      {body.current.slide && (
+      {body.current.value && (
         <div key={body.current.id} className={`layer ${enter}`} data-live-body>
-          <SlideBody slide={body.current.slide} sound={sound} />
+          <SlideBody slide={body.current.value} sound={sound} />
         </div>
       )}
       {live.timer.onScreen && (
@@ -235,7 +236,7 @@ export function LiveView({ live, sound }: { live: LiveState; sound: boolean }) {
         </div>
       )}
       {live.alert && <AlertView key={JSON.stringify(live.alert)} alert={live.alert} />}
-      <div className={`black ${live.black ? 'on' : ''}`} />
+      <div className={`black ${live.black || live.blackout ? 'on' : ''}`} />
     </div>
   )
 }

@@ -3,7 +3,7 @@ import type { LiveState } from '../shared/types'
 
 /** Те, що бачить зала, у вигляді тексту: для титрів і сторонніх програм. */
 export function liveText(live: LiveState): { text: string; reference: string; second: string; secondReference: string } {
-  const s = live.black ? null : live.slide
+  const s = live.black || live.blackout ? null : live.slide
   if (s?.type === 'text') return { text: s.text, reference: s.footer, second: s.second?.text ?? '', secondReference: s.second?.footer ?? '' }
   if (s?.type === 'canvas') {
     const text = s.elements.flatMap((e) => (e.type === 'text' ? [e.text] : [])).join('\n')
