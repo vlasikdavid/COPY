@@ -112,7 +112,7 @@ export function ThemesDialog({ lib, save, onClose }: { lib: Library; save: Save;
             {lib.themes.map((t) => (
               <li key={t.id}>
                 <button aria-pressed={t.id === theme.id} onClick={() => setId(t.id)}>
-                  <span className="thumb"><Thumb slide={{ type: 'text', text: 'Аа', footer: '', theme: resolveTheme({ ...t, size: 34, align: 'center', position: 'center' }, lib.media) }} /></span>
+                  <span className="thumb"><Thumb slide={{ type: 'text', text: 'Аа', footer: '', theme: resolveTheme({ ...t, fill: false, size: 34, align: 'center', position: 'center' }, lib.media) }} /></span>
                   {t.name}
                 </button>
               </li>
@@ -124,8 +124,11 @@ export function ThemesDialog({ lib, save, onClose }: { lib: Library; save: Save;
           <div className="thumb big"><Thumb slide={{ type: 'text', text: SAMPLE, footer: '', theme: resolveTheme(theme, lib.media) }} /></div>
           <div className="columns">
             <Field label="Назва"><input value={theme.name} onChange={(e) => set({ name: e.target.value })} /></Field>
-            <Field label={`Розмір тексту: ${theme.size}%`}><input type="range" min={4} max={18} step={0.5} value={theme.size} onChange={(e) => set({ size: Number(e.target.value) })} /></Field>
+            <Check label="Текст на весь слайд" checked={theme.fill ?? true} onChange={(fill) => set({ fill })} />
           </div>
+          {!(theme.fill ?? true) && (
+            <Field label={`Розмір тексту: ${theme.size}%`}><input type="range" min={4} max={24} step={0.5} value={theme.size} onChange={(e) => set({ size: Number(e.target.value) })} /></Field>
+          )}
           <div className="columns">
             <Segmented label="Фон" value={bg.kind} onChange={setKind} options={[['color', 'Колір'], ['gradient', 'Градієнт'], ['media', 'Файл']]} />
             {bg.kind === 'color' && <input type="color" aria-label="Колір фону" value={bg.color} onChange={(e) => set({ background: { ...bg, color: e.target.value } })} />}

@@ -39,7 +39,9 @@ export interface Theme {
   dim: number
   textColor: string
   font: 'sans' | 'serif'
-  /** Висота шрифту у відсотках від висоти екрана */
+  /** Збільшувати текст на весь слайд. У темах зі старих версій поля немає: вважаємо ввімкненим */
+  fill?: boolean
+  /** Без fill: висота шрифту у відсотках від висоти екрана */
   size: number
   bold: boolean
   uppercase: boolean

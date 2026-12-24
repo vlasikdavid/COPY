@@ -33,6 +33,16 @@ const step = async (name, fn) => {
   await fn()
   console.log(`✓ ${name}`)
 }
+/** Текст цілком усередині слайда. Повертає частку висоти, яку він займає. */
+const inside = (locator, name) =>
+  locator.evaluate((e, n) => {
+    const box = e.closest('.stage, .confidence .now').getBoundingClientRect()
+    const r = document.createRange()
+    r.selectNodeContents(e)
+    const t = r.getBoundingClientRect()
+    if (t.top < box.top || t.bottom > box.bottom + 1 || t.left < box.left || t.right > box.right + 1) throw new Error(`текст виходить за край: ${n}`)
+    return t.height / box.height
+  }, name)
 const pick = (app, files) =>
   app.evaluate(({ dialog }, filePaths) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths })
@@ -58,6 +68,7 @@ await step('пісня: натиснув куплет, він на екрані'
   await page.getByRole('button', { name: 'Куплет 1: показати' }).click()
   await live().getByText('Боже великий, єдиний').waitFor()
   await page.waitForTimeout(600)
+  await inside(live().locator('.slide-text'), 'куплет')
   await shot(page, 'song')
   await shot(output, 'output-song')
   await page.keyboard.press('ArrowRight')
@@ -98,8 +109,9 @@ await step('нова пісня та пошук', async () => {
   assert.equal(await page.locator('.list li').count(), 1)
   await page.getByRole('button', { name: 'Куплет 1: показати' }).click()
   await live().getByText('Дуже довгий').waitFor()
-  const fits = await output.locator('[data-live-body] .slide-text').evaluate((e) => e.scrollHeight <= e.clientHeight + 1)
-  assert.ok(fits, 'довгий текст має вміститися')
+  await output.waitForTimeout(500)
+  assert.ok((await inside(live().locator('.slide-text'), 'довгий куплет')) > 0.7)
+  await shot(output, 'output-long')
   await page.getByRole('button', { name: 'До плану' }).click()
 })
 
@@ -112,6 +124,7 @@ await step('Біблія: посилання, діапазон, пошук сл�
   await live().getByText('Так бо полюбив').waitFor()
   await live().getByText('Івана 3:16 · Куліш').waitFor()
   await page.waitForTimeout(600)
+  assert.ok((await inside(live().locator('.slide-text'), 'вірш')) > 0.6)
   await shot(page, 'bible')
   await shot(output, 'output-bible')
   await page.getByRole('button', { name: 'До плану' }).click()
@@ -191,9 +204,8 @@ await step('другий екран: зала і сцена', async () => {
     await select.selectOption(role)
     const w = await opened
     await w.locator(sel).getByText(/grace|довгий/i).first().waitFor()
-    const fits = await w.locator('.slide-text').last().evaluate((e) => e.scrollHeight <= e.clientHeight + 1)
-    assert.ok(fits, `текст має вміститися: ${role}`)
     await w.waitForTimeout(500)
+    await inside(w.locator('.slide-text').last(), role)
     await shot(w, `display-${role}`)
   }
   if (process.platform === 'linux') {

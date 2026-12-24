@@ -30,28 +30,48 @@ function BackgroundView({ theme, still }: { theme: ResolvedTheme; still: boolean
   )
 }
 
-/** Текст зменшується, доки не вміститься: довгий куплет ніколи не обрізається. */
+/** Найбільший шрифт у режимі «на весь слайд», % висоти: одне слово не має перетворюватися на плакат. */
+const MAX_SIZE = 24
+
+/** Підбирає розмір так, щоб текст був якнайбільший і ніколи не виходив за край. */
 export function TextView({ text, footer, theme }: { text: string; footer: string; theme: ResolvedTheme }) {
   const box = useRef<HTMLDivElement>(null)
   const words = useRef<HTMLDivElement>(null)
+  const fill = theme.fill ?? true
 
   useLayoutEffect(() => {
     const b = box.current!
     const w = words.current!
-    const fits = (): boolean => b.scrollHeight <= b.clientHeight + 1 && w.scrollWidth <= b.clientWidth + 1
-    const fit = (): void => {
-      if (!b.clientHeight) return
-      w.style.fontSize = `${theme.size}cqh`
-      if (fits()) return
+    const fits = (size: number): boolean => {
+      w.style.fontSize = `${size}cqh`
+      // Не scrollHeight: у центрованому блоці він не враховує те, що вийшло за верхній край.
+      const first = w.offsetTop
+      const last = b.lastElementChild as HTMLElement
+      return last.offsetTop + last.offsetHeight - first <= b.clientHeight && w.scrollWidth <= b.clientWidth
+    }
+    const largest = (max: number): number => {
+      if (fits(max)) return max
       let lo = 1
-      let hi = theme.size
-      for (let i = 0; i < 7; i++) {
+      let hi = max
+      for (let i = 0; i < 9; i++) {
         const mid = (lo + hi) / 2
-        w.style.fontSize = `${mid}cqh`
-        if (fits()) lo = mid
+        if (fits(mid)) lo = mid
         else hi = mid
       }
-      w.style.fontSize = `${lo}cqh`
+      return lo
+    }
+    const fit = (): void => {
+      if (!b.clientHeight) return
+      w.style.whiteSpace = 'pre-line'
+      let size = largest(fill ? MAX_SIZE : theme.size)
+      if (fill && text.includes('\n')) {
+        // Рядки пісні краще не ламати, якщо через це текст не стає помітно меншим.
+        w.style.whiteSpace = 'pre'
+        const whole = largest(MAX_SIZE)
+        if (whole >= size * 0.7) size = whole
+        else w.style.whiteSpace = 'pre-line'
+      }
+      w.style.fontSize = `${size}cqh`
     }
     fit()
     const ro = new ResizeObserver(fit)
@@ -62,12 +82,12 @@ export function TextView({ text, footer, theme }: { text: string; footer: string
       alive = false
       ro.disconnect()
     }
-  }, [text, footer, theme])
+  }, [text, footer, theme, fill])
 
   return (
     <div
       ref={box}
-      className={`slide-text ${theme.position} font-${theme.font}`}
+      className={`slide-text ${fill ? 'fill' : ''} ${theme.position} font-${theme.font}`}
       style={{ color: theme.textColor, textAlign: theme.align }}
     >
       <div

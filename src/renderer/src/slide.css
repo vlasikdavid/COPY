@@ -34,12 +34,15 @@
   gap: 3cqh;
   min-height: 0;
 }
+.slide-text.fill { inset: 4cqh 3.5cqw; gap: 2cqh; }
+.slide-text > * { flex: none; }
 .slide-text.top { justify-content: flex-start; }
 .slide-text.center { justify-content: center; }
 .slide-text.bottom { justify-content: flex-end; }
 .slide-text .words {
   white-space: pre-line;
   text-wrap: balance;
+  max-width: 100%;
   line-height: 1.22;
   overflow-wrap: break-word;
 }
