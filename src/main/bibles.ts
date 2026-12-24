@@ -9,9 +9,30 @@ import { mapPlace } from '../shared/versification'
 import { inCatalog } from '../shared/catalog'
 import type { BibleFile, BibleHit, BibleStats, QuoteHit, TranslationInfo } from '../shared/types'
 
+/** Увесь переклад одним рядком: пошук підрядка в ньому в рази швидший, ніж обхід 31 тисячі віршів. */
 interface Indexed {
-  hit: BibleHit
-  norm: string
+  hits: BibleHit[]
+  text: string
+  /** Де в text починається кожен вірш */
+  starts: number[]
+}
+
+/** Номери віршів, у яких є needle, за зростанням. */
+function* versesWith(ix: Indexed, needle: string): Generator<number> {
+  let from = 0
+  for (;;) {
+    const at = ix.text.indexOf(needle, from)
+    if (at < 0) return
+    let lo = 0
+    let hi = ix.starts.length - 1
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1
+      if (ix.starts[mid] <= at) lo = mid
+      else hi = mid - 1
+    }
+    yield lo
+    from = ix.starts[lo + 1] ?? ix.text.length
+  }
 }
 const describeSource = (f: BibleFile): { books: BibleFile['books']; short: string } => ({ books: f.books, short: describe(f, f.id.startsWith('own-')).short })
 
@@ -46,7 +67,7 @@ export function describe(f: BibleFile, custom: boolean): TranslationInfo {
 export class Bibles {
   private cache = new Map<string, Promise<BibleFile>>()
   private quotes = new Map<string, { verses: BibleHit[]; postings: Map<string, number[]> }>()
-  private index = new Map<string, Promise<Indexed[]>>()
+  private index = new Map<string, Promise<Indexed>>()
 
   constructor(
     private builtin: string,
@@ -177,21 +198,29 @@ export class Bibles {
   }
 
   /** Індекс будується частинами: інакше вікна завмирали б на пів секунди на кожен переклад. */
-  private build(id: string): Promise<Indexed[]> {
+  private build(id: string): Promise<Indexed> {
     let p = this.index.get(id)
     if (!p) {
       p = (async () => {
         const { books, short } = describeSource(await this.get(id))
-        const out: Indexed[] = []
+        const hits: BibleHit[] = []
+        const starts: number[] = []
+        const parts: string[] = []
+        let length = 0
         for (const [book, chapters] of books.entries()) {
           chapters.forEach((verses, c) =>
             verses.forEach((text, v) => {
-              if (text) out.push({ hit: { translation: id, short, book, chapter: c + 1, verse: v + 1, text }, norm: ` ${normalize(text)}` })
+              if (!text) return
+              const norm = `\n ${normalize(text)}`
+              hits.push({ translation: id, short, book, chapter: c + 1, verse: v + 1, text })
+              starts.push(length)
+              parts.push(norm)
+              length += norm.length
             })
           )
           await new Promise((r) => setImmediate(r))
         }
-        return out
+        return { hits, starts, text: parts.join('') }
       })()
       p.catch(() => this.index.delete(id))
       this.index.set(id, p)
@@ -209,14 +238,22 @@ export class Bibles {
     const q = normalize(query)
     const words = q.split(' ').filter(Boolean)
     if (!words.length) return []
-    const phrase: BibleHit[] = []
-    const loose: BibleHit[] = []
-    for (const { hit, norm } of await this.build(id)) {
-      if (norm.includes(` ${q}`)) phrase.push(hit)
-      else if (loose.length < limit && words.length > 1 && words.every((w) => norm.includes(` ${w}`))) loose.push(hit)
-      if (phrase.length >= limit) break
+    const ix = await this.build(id)
+    const found = new Set<number>()
+    for (const n of versesWith(ix, ` ${q}`)) {
+      found.add(n)
+      if (found.size >= limit) break
     }
-    return [...phrase, ...loose].slice(0, limit)
+    if (words.length > 1 && found.size < limit) {
+      // Найдовше слово зазвичай найрідкісніше: решту перевіряємо лише там, де воно є.
+      const [rare, ...rest] = [...words].sort((a, b) => b.length - a.length)
+      for (const n of versesWith(ix, ` ${rare}`)) {
+        const verse = ix.text.slice(ix.starts[n], ix.starts[n + 1])
+        if (rest.every((w) => verse.includes(` ${w}`))) found.add(n)
+        if (found.size >= limit) break
+      }
+    }
+    return [...found].map((n) => ix.hits[n])
   }
 
   async searchAll(first: string, query: string, limit = 100): Promise<BibleHit[]> {
