@@ -3,16 +3,18 @@ name: Збірка
 on:
   workflow_dispatch:
     inputs:
-      windows:
-        description: Зібрати також для Windows
-        type: boolean
-        default: false
+      system:
+        description: Для якої системи збирати
+        type: choice
+        options: [обидві, mac, windows]
+        default: обидві
   push:
     tags: ['v*']
 permissions:
   contents: read
 jobs:
   mac:
+    if: inputs.system != 'windows'
     runs-on: macos-latest
     timeout-minutes: 25
     steps:
@@ -40,7 +42,7 @@ jobs:
           name: screenshots
           path: shots
   windows:
-    if: inputs.windows
+    if: inputs.system != 'mac'
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
@@ -52,8 +54,18 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run dist -- --win
+      - name: Перевірка зібраної програми
+        run: node e2e/app.mjs
+        env:
+          APP: dist/win-unpacked/Svitlo.exe
+          SHOTS: shots
       - uses: actions/upload-artifact@v4
         with:
           name: Svitlo-windows
           path: dist/*.exe
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots-windows
+          path: shots

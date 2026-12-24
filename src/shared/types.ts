@@ -176,6 +176,8 @@ export interface SvitloApi {
   removeTranslation(id: string): Promise<void>
   chapter(translation: string, book: number, chapter: number): Promise<string[]>
   searchBible(translation: string, query: string): Promise<BibleHit[]>
+  /** Системне вікно «Так / Скасувати» */
+  confirm(message: string, action: string): Promise<boolean>
   getLive(): Promise<LiveState>
   updateLive(patch: Partial<LiveState>): Promise<void>
   onLive(cb: (state: LiveState) => void): () => void

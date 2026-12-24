@@ -20,6 +20,14 @@ mac:
   identity: '-'
   hardenedRuntime: false
 win:
-  target: nsis
+  target:
+    - target: nsis
+      arch: [x64]
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  installerLanguages: [uk_UA, en_US]
+  shortcutName: Світло
 linux:
   target: dir

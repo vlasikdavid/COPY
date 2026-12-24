@@ -21,7 +21,7 @@ export function SongDialog({ song, lib, onSave, onDelete, onClose }: {
   const set = (p: Partial<Song>): void => setDraft((d) => ({ ...d, ...p }))
   const ready = draft.title.trim() !== '' && parseSong(draft.text).length > 0
   const dirty = JSON.stringify(draft) !== JSON.stringify(song) && (!!song || !!draft.title || !!draft.text)
-  const close = (): void => { if (!dirty || confirm('Закрити без збереження?')) onClose() }
+  const close = async (): Promise<void> => { if (!dirty || (await window.svitlo.confirm('Закрити без збереження?', 'Закрити'))) onClose() }
   return (
     <Modal
       wide
@@ -29,7 +29,7 @@ export function SongDialog({ song, lib, onSave, onDelete, onClose }: {
       onClose={close}
       footer={
         <>
-          {song && <button className="danger" onClick={() => confirm(`Видалити пісню «${song.title}»?`) && onDelete(song)}>Видалити</button>}
+          {song && <button className="danger" onClick={async () => (await window.svitlo.confirm(`Видалити пісню «${song.title}»?`, 'Видалити')) && onDelete(song)}>Видалити</button>}
           <button className="end" onClick={close}>Скасувати</button>
           <button className="primary" disabled={!ready} onClick={() => onSave({ ...draft, title: draft.title.trim() })}>Зберегти</button>
         </>
@@ -164,7 +164,7 @@ export function ThemesDialog({ lib, save, onClose }: { lib: Library; save: Save;
               aria-label="Видалити тему"
               title={inUse ? 'Стандартну тему не можна видалити' : 'Видалити тему'}
               disabled={inUse}
-              onClick={() => confirm(`Видалити тему «${theme.name}»?`) && save({ themes: lib.themes.filter((t) => t.id !== theme.id) })}
+              onClick={async () => (await window.svitlo.confirm(`Видалити тему «${theme.name}»?`, 'Видалити')) && save({ themes: lib.themes.filter((t) => t.id !== theme.id) })}
             >
               <Trash2 size={16} />
             </button>
@@ -254,7 +254,12 @@ export function OutputsDialog({ outputs, onClose }: { outputs: OutputsState; onC
     <Modal title="Екрани" onClose={onClose}>
       {others.length === 0 && (
         <Empty title="Другий екран не під'єднано">
-          <p>Під'єднайте проєктор або телевізор. На Mac вимкніть дублювання: «Системні параметри», «Дисплеї», «Використовувати як: розширений дисплей».</p>
+          <p>
+            Під'єднайте проєктор або телевізор і вимкніть дублювання екрана.{' '}
+            {navigator.userAgent.includes('Windows')
+              ? 'Натисніть Win + P і виберіть «Розширити».'
+              : '«Системні параметри», «Дисплеї», «Використовувати як: розширений дисплей».'}
+          </p>
         </Empty>
       )}
       <ul className="displays">

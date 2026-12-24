@@ -41,7 +41,7 @@ export function PlanTab({ lib, save, setOpen, planId, editText }: Props & {
         {lib.plan.length > 0 && (
           <button
             className="quiet end"
-            onClick={() => confirm('Прибрати все з плану? Пісні та файли залишаться в бібліотеці.') && save({ plan: [] })}
+            onClick={async () => (await window.svitlo.confirm('Прибрати все з плану? Пісні та файли залишаться в бібліотеці.', 'Прибрати')) && save({ plan: [] })}
           >
             Очистити
           </button>
@@ -162,7 +162,7 @@ export function BibleTab({ lib, save, open, setOpen, fail, translations, reload,
     setOpen({ kind: 'bible', translation, book, chapter, from, to })
   const current = translations.find((t) => t.id === translation)
   const remove = async (): Promise<void> => {
-    if (!current || !confirm(`Видалити переклад «${current.name}» з програми?`)) return
+    if (!current || !(await window.svitlo.confirm(`Видалити переклад «${current.name}» з програми?`, 'Видалити'))) return
     try {
       await window.svitlo.removeTranslation(current.id)
       const next = translations.find((t) => t.id !== current.id)!.id

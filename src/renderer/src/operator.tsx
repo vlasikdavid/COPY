@@ -209,9 +209,9 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
     setOpen(item, item.id)
     setDialog(null)
   }
-  const deleteMedia = (id: string): void => {
+  const deleteMedia = async (id: string): Promise<void> => {
     const m = lib.media.find((x) => x.id === id)
-    if (!m || !confirm(`Видалити «${m.name}» з програми? Оригінал на диску залишиться.`)) return
+    if (!m || !(await window.svitlo.confirm(`Видалити «${m.name}» з програми? Оригінал на диску залишиться.`, 'Видалити'))) return
     save({ media: lib.media.filter((x) => x.id !== id), plan: lib.plan.filter((p) => p.kind !== 'media' || p.mediaId !== id) })
     setOpenState(null)
     window.svitlo.deleteMedia(m.file).catch(fail)
@@ -256,7 +256,7 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
             <header className="deck-head">
               <div><h1>{deck.title}</h1><p>{deck.subtitle}</p></div>
               {song && <button onClick={() => setDialog({ kind: 'song', song })}><Pencil size={16} />Редагувати</button>}
-              {open?.kind === 'media' && <button onClick={() => deleteMedia(open.mediaId)}><Trash2 size={16} />Видалити</button>}
+              {open?.kind === 'media' && <button onClick={() => void deleteMedia(open.mediaId)}><Trash2 size={16} />Видалити</button>}
               {open?.kind !== 'text' && <button onClick={addToPlan}><Plus size={16} />До плану</button>}
             </header>
             <div className={`grid ${open?.kind === 'media' ? 'single' : ''}`} ref={grid}>

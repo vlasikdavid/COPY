@@ -104,6 +104,14 @@ function start(): void {
   ipcMain.handle('bible:list', () => bibles.list())
   ipcMain.handle('bible:chapter', (_e, t: string, b: number, c: number) => bibles.chapter(t, b, c))
   ipcMain.handle('bible:search', (_e, t: string, q: string) => bibles.search(t, q))
+  // Не window.confirm: у Windows після нього поля вводу в Electron втрачають фокус.
+  ipcMain.handle('confirm', async (_e, message: string, action: string) => {
+    if (!operator) return false
+    const r = await dialog.showMessageBox(operator, {
+      type: 'question', message, buttons: [action, 'Скасувати'], defaultId: 1, cancelId: 1, noLink: true
+    })
+    return r.response === 0
+  })
   ipcMain.handle('live:get', () => live)
   ipcMain.handle('live:update', (_e, patch: Partial<LiveState>) => updateLive(patch))
   ipcMain.handle('outputs:get', () => outputs.state())
@@ -117,6 +125,7 @@ function start(): void {
       minWidth: 1080,
       minHeight: 680,
       title: 'Світло',
+      autoHideMenuBar: true,
       backgroundColor: '#1a1922',
       // Поза Mac перевірка правопису завантажує словники з мережі.
       webPreferences: { preload, sandbox: true, backgroundThrottling: false, spellcheck: process.platform === 'darwin' }
@@ -172,6 +181,7 @@ if (app.requestSingleInstanceLock()) {
       { role: 'windowMenu', label: 'Вікно' }
     ])
   )
+  app.setAppUserModelId('ua.svitlo.app')
   void app.whenReady().then(start)
 } else {
   app.quit()

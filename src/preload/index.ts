@@ -17,6 +17,7 @@ const api: SvitloApi = {
   removeTranslation: (id) => ipcRenderer.invoke('bible:remove', id),
   chapter: (t, b, c) => ipcRenderer.invoke('bible:chapter', t, b, c),
   searchBible: (t, q) => ipcRenderer.invoke('bible:search', t, q),
+  confirm: (message, action) => ipcRenderer.invoke('confirm', message, action),
   getLive: () => ipcRenderer.invoke('live:get'),
   updateLive: (patch) => ipcRenderer.invoke('live:update', patch),
   onLive: (cb) => listen('live', cb),

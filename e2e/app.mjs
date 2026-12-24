@@ -250,7 +250,9 @@ await step('імпорт .txt, теки з модулями та помилка 
     await page.getByRole('button', { name: 'Івана', exact: true }).click()
     await page.locator('.slide').getByText(text).waitFor()
   }
-  page.once('dialog', (d) => d.accept())
+  await app.evaluate(({ dialog }) => {
+    dialog.showMessageBox = async () => ({ response: 0 })
+  })
   await page.getByRole('button', { name: 'Видалити переклад' }).click()
   await page.getByRole('option', { name: 'Наш переклад' }).waitFor({ state: 'detached' })
 
