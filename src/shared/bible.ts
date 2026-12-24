@@ -119,35 +119,53 @@ export function formatRef(book: number, chapter: number, from?: number | null, t
   return to && to !== from ? `${base}:${from}–${to}` : `${base}:${from}`
 }
 
-/** Приймає власний формат програми або поширений {books:[{chapters:[{chapter,verses:[{verse,text}]}]}]}. */
+/** Прибирає сліди інших видань: «(23-1) Ніхто…», «32 (13.1)Отже», «Давида.Господь». */
+function cleanVerse(t: string): string {
+  return t
+    .replace(/^\s*\d*\s*\(\d+[-.:]\d+\)\s*/, '')
+    .replace(/(\p{Ll}[.!?])(?=\p{Lu})/gu, '$1 ')
+    .replace(/\s+/g, ' ')
+    .replace(/ (?=[,.;:!?\]])/g, '')
+    .replace(/\[ /g, '[')
+    .trim()
+}
+
+/**
+ * Приймає формат програми (масиви) або { books: [{ no?, chapters: [{ chapter | n, verses: [{ verse | number | n, text }] }] }] }.
+ * Без поля no має бути рівно 66 книг; із ним переклад може бути неповним, а книги після 66-ї пропускаються.
+ */
 export function parseBibleFile(data: unknown, fallbackName: string): Omit<BibleFile, 'id'> {
   const d = data as Record<string, any>
-  if (!d || !Array.isArray(d.books) || d.books.length !== 66) {
-    throw new Error('У файлі має бути 66 книг у полі "books"')
-  }
-  const books: string[][][] = d.books.map((b: any, i: number) => {
+  if (!Array.isArray(d?.books)) throw new Error('У файлі немає списку книг "books"')
+  const numbered = d.books.length > 0 && d.books.every((b: any) => Number.isInteger(b?.no))
+  if (!numbered && d.books.length !== 66) throw new Error('У файлі має бути 66 книг у полі "books"')
+  const books: string[][][] = BOOKS.map(() => [])
+  d.books.forEach((b: any, i: number) => {
+    const at = numbered ? b.no - 1 : i
+    if (at < 0 || at > 65) return
+    const place = BOOKS[at].name
     const chapters = Array.isArray(b) ? b : b?.chapters
-    if (!Array.isArray(chapters) || !chapters.length) throw new Error(`Немає розділів: ${BOOKS[i].name}`)
+    if (!Array.isArray(chapters)) throw new Error(`Немає розділів: ${place}`)
     const out: string[][] = []
     chapters.forEach((c: any, ci: number) => {
       const verses = Array.isArray(c) ? c : c?.verses
-      if (!Array.isArray(verses)) throw new Error(`Немає віршів: ${BOOKS[i].name} ${ci + 1}`)
+      const cn = Array.isArray(c) ? ci + 1 : Number(c?.chapter ?? c?.n ?? ci + 1)
+      if (!Array.isArray(verses) || !Number.isInteger(cn) || cn < 1 || cn > 200) throw new Error(`Некоректний розділ: ${place} ${ci + 1}`)
       const list: string[] = []
       verses.forEach((v: any, vi: number) => {
-        const n = typeof v === 'string' ? vi + 1 : Number(v?.verse ?? v?.number ?? vi + 1)
+        const n = typeof v === 'string' ? vi + 1 : Number(v?.verse ?? v?.number ?? v?.n ?? vi + 1)
         const text = typeof v === 'string' ? v : v?.text
-        if (!Number.isInteger(n) || n < 1 || n > 200 || typeof text !== 'string') {
-          throw new Error(`Некоректний вірш: ${BOOKS[i].name} ${ci + 1}`)
-        }
-        list[n - 1] = text.trim()
+        if (!Number.isInteger(n) || n < 1 || n > 200 || typeof text !== 'string') throw new Error(`Некоректний вірш: ${place} ${cn}`)
+        list[n - 1] = cleanVerse(text)
       })
-      const cn = Array.isArray(c) ? ci + 1 : Number(c.chapter ?? ci + 1)
-      if (!Number.isInteger(cn) || cn < 1 || cn > 200) throw new Error(`Некоректний розділ: ${BOOKS[i].name}`)
       out[cn - 1] = Array.from(list, (t) => t ?? '')
     })
-    return Array.from(out, (c) => c ?? [])
+    books[at] = Array.from(out, (c) => c ?? [])
   })
+  if (!books.some((b) => b.some((c) => c.some(Boolean)))) throw new Error('У файлі немає тексту віршів')
   const str = (v: unknown, f: string): string => (typeof v === 'string' && v.trim() ? v.trim() : f)
-  const name = str(d.name ?? d.translation, fallbackName)
-  return { name, short: str(d.short ?? d.abbreviation, name).slice(0, 14), lang: str(d.lang, 'uk'), books }
+  const name = str(d.name ?? d.title ?? d.translation, fallbackName)
+  // «Огієнко (Біблія, переклад І. Огієнка)» → на слайді досить «Огієнко».
+  const short = str(d.short ?? d.abbreviation, name.split(/[(,]/)[0].trim() || name)
+  return { name, short: short.slice(0, 22), lang: str(d.lang ?? d.language, 'uk'), books }
 }

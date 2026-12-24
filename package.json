@@ -1,6 +1,6 @@
 {
   "name": "svitlo",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Програма для показу пісень, Біблії та медіа на служінні",
   "main": "out/main/index.js",
@@ -19,6 +19,7 @@
     "@types/node": "^22.20.8",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^6.4.0",
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
@@ -30,6 +31,7 @@
     "react-dom": "^19.3.1",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "ws": "^8.23.4"
   }
 }

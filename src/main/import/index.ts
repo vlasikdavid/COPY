@@ -4,8 +4,9 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join, relative, sep } from 'node:path'
 import { unzipSync } from 'fflate'
 import type { ImportedSong } from '../../shared/types'
-import { readBibleQuote, readJsonBible, readMyBible, type Files, type ParsedBible } from './bibles'
-import { readTxt, readVbm } from './songs'
+import { readBibleQuote, readMyBible, type Files, type ParsedBible } from './bibles'
+import { readJsonSongs, readTxt, readVbm } from './songs'
+import { parseBibleFile } from '../../shared/bible'
 import { decode } from './text'
 
 export interface Found {
@@ -44,15 +45,26 @@ export async function importPaths(paths: string[]): Promise<Found> {
     }
   }
 
+  /** Збірник пісень або переклад Біблії. false: сторонній JSON. */
+  const json = (data: Uint8Array, name: string): boolean => {
+    const d = JSON.parse(decode(data))
+    if (Array.isArray(d?.songs)) out.songs.push(...readJsonSongs(d))
+    else if (Array.isArray(d?.books)) out.bibles.push(parseBibleFile(d, name))
+    else return false
+    return true
+  }
+
   const zip = async (path: string): Promise<void> => {
-    const wanted = /(\.(vbm|ini|html?|txt|xhtml|sqlite3))$/i
+    const wanted = /(\.(vbm|ini|html?|txt|xhtml|sqlite3|json))$/i
     const entries = unzipSync(readFileSync(path), { filter: (f) => wanted.test(f.name) && f.originalSize < 200_000_000 })
     const names = Object.keys(entries)
     const files: Files = { names, read: (n) => entries[n] }
     let used = false
     for (const n of names) {
       if (isIni(n)) out.bibles.push(readBibleQuote(files, n))
-      else if (/\.vbm$/i.test(n)) out.songs.push(...readVbm(Buffer.from(entries[n])))
+      else if (/\.json$/i.test(n)) {
+        if (!json(entries[n], stem(n))) continue
+      } else if (/\.vbm$/i.test(n)) out.songs.push(...readVbm(Buffer.from(entries[n])))
       else if (isMyBible(n)) {
         // SQLite читає лише файл на диску.
         const dir = await mkdtemp(join(tmpdir(), 'svitlo-import-'))
@@ -83,7 +95,9 @@ export async function importPaths(paths: string[]): Promise<Found> {
     } else if (chosen && lower.endsWith('.txt')) {
       await attempt(label, () => void out.songs.push(...readTxt(decode(readFileSync(path)), stem(path))))
     } else if (chosen && lower.endsWith('.json')) {
-      await attempt(label, () => void out.bibles.push(readJsonBible(readFileSync(path), stem(path))))
+      await attempt(label, () => {
+        if (!json(readFileSync(path), stem(path))) throw new Error('це не пісенник і не переклад Біблії')
+      })
     } else if (chosen) out.failed.push(`${label}: непідтримуваний формат`)
   }
 

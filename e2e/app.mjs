@@ -5,18 +5,32 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { _electron } from 'playwright-core'
+import { WebSocketServer } from 'ws'
+import { strToU8, zipSync } from 'fflate'
 
 const dir = mkdtempSync(join(tmpdir(), 'svitlo-e2e-'))
 const shots = process.env.SHOTS
 if (shots) mkdirSync(shots, { recursive: true })
 const problems = []
 
+// Заміна сервісу розпізнавання: надсилає те, що скаже тест.
+const speechServer = new WebSocketServer({ port: 0, host: '127.0.0.1' })
+await new Promise((r) => speechServer.once('listening', r))
+let audioBytes = 0
+let speaker
+speechServer.on('connection', (ws) => {
+  speaker = ws
+  ws.on('message', (d, binary) => binary && (audioBytes += d.length))
+})
+const say = (transcript, is_final = true) => speaker.send(JSON.stringify({ type: 'Results', is_final, channel: { alternatives: [{ transcript }] } }))
+
 async function launch() {
   // APP: шлях до зібраної програми; без нього запускається out/
   const executablePath = process.env.APP
-  const args = [...(executablePath ? [] : ['.']), `--user-data-dir=${join(dir, 'data')}`]
+  const env = { ...process.env, SVITLO_SPEECH_URL: `ws://127.0.0.1:${speechServer.address().port}` }
+  const args = [...(executablePath ? [] : ['.']), `--user-data-dir=${join(dir, 'data')}`, '--use-fake-device-for-media-stream']
   if (process.platform === 'linux') args.push('--no-sandbox')
-  const app = await _electron.launch({ args, executablePath })
+  const app = await _electron.launch({ args, executablePath, env })
   const watch = (w) => {
     w.on('pageerror', (e) => problems.push(e.message))
     w.on('console', (m) => m.type() === 'error' && problems.push(m.text()))
@@ -30,7 +44,13 @@ async function launch() {
 }
 const shot = async (page, name) => shots && page.screenshot({ path: join(shots, `${name}.png`) })
 const step = async (name, fn) => {
-  await fn()
+  try {
+    await fn()
+  } catch (e) {
+    await shot(page, 'failure').catch(() => {})
+    console.error(`✗ ${name}`)
+    throw e
+  }
   console.log(`✓ ${name}`)
 }
 /** Текст цілком усередині слайда. Повертає частку висоти, яку він займає. */
@@ -107,10 +127,10 @@ await step('нова пісня та пошук', async () => {
   await page.getByRole('button', { name: 'Зберегти' }).click()
   await page.getByLabel('Пошук пісень').fill('алилуя')
   assert.equal(await page.locator('.list li').count(), 1)
-  await page.getByRole('button', { name: 'Куплет 1: показати' }).click()
+  await page.getByRole('button', { name: 'Куплет 1 (1/2): показати' }).click()
   await live().getByText('Дуже довгий').waitFor()
   await output.waitForTimeout(500)
-  assert.ok((await inside(live().locator('.slide-text'), 'довгий куплет')) > 0.7)
+  assert.ok((await inside(live().locator('.slide-text'), 'довгий куплет')) > 0.5)
   await shot(output, 'output-long')
   await page.getByRole('button', { name: 'До плану' }).click()
 })
@@ -122,7 +142,7 @@ await step('Біблія: посилання, діапазон, пошук сл�
   await page.getByRole('heading', { name: 'Івана 3:16–17' }).waitFor()
   await page.locator('.slide.in-range').first().click()
   await live().getByText('Так бо полюбив').waitFor()
-  await live().getByText('Івана 3:16 · Куліш').waitFor()
+  await live().getByText('Івана 3:16–17 · Куліш').waitFor()
   await page.waitForTimeout(600)
   assert.ok((await inside(live().locator('.slide-text'), 'вірш')) > 0.6)
   await shot(page, 'bible')
@@ -251,7 +271,7 @@ await step('імпорт .txt, теки з модулями та помилка 
   db.exec("CREATE TABLE info (name TEXT, value TEXT); CREATE TABLE verses (book_number NUMERIC, chapter NUMERIC, verse NUMERIC, text TEXT); INSERT INTO info VALUES ('description','Друга база'); INSERT INTO verses VALUES (500,1,1,'Слово з бази')")
   db.close()
   await pick(app, [join(dir, 'Modules')])
-  await page.getByRole('button', { name: 'Налаштування' }).click()
+  await page.getByRole('button', { name: 'Налаштування', exact: true }).click()
   await page.getByRole('button', { name: 'Вибрати теку VisioBible' }).click()
   await page.getByText('Друга база').waitFor()
   await shot(page, 'imported')
@@ -276,6 +296,125 @@ await step('імпорт .txt, теки з модулями та помилка 
   await done()
 })
 
+await step('архів із даними VisioBible, пісня за номером', async () => {
+  const done = () => page.getByRole('button', { name: 'Готово' }).click()
+  const zip = join(dir, 'VisioBible_data.zip')
+  const verses = Array.from({ length: 18 }, (_, i) => ({ n: i + 1, text: `Вірш ${i + 1} про любов Божу до світу` }))
+  const bible = { key: 'og', title: 'Огієнко (Біблія)', books: [{ no: 43, name: 'Івана', chapters: [1, 2, 3].map((n) => ({ n, verses })) }] }
+  const songs = {
+    module: 'p', title: 'ПСАЛМОСПIВИ 2000',
+    songs: Array.from({ length: 300 }, (_, i) => ({ idx: i + 1, title: `Пісня ${i + 1}`, tune: '$TUNE$=\r\n', chunks: [{ type: 'Куплет', text: 'Отче небесний, Боже\r\nМогутній, Ти\r\nУтішитель' }] }))
+  }
+  writeFileSync(zip, zipSync({ 'd/bible/og.json': strToU8(JSON.stringify(bible)), 'd/songs/p.json': strToU8(JSON.stringify(songs)), 'd/bible.sqlite': strToU8('x') }))
+  await page.getByRole('tab', { name: 'Пісні' }).click()
+  await pick(app, [zip])
+  await page.getByRole('button', { name: 'Імпорт' }).click()
+  await page.getByText('Додано пісень: 300').waitFor()
+  await done()
+  await page.getByLabel('Пошук пісень').fill('217')
+  await page.locator('.list li').first().getByText('Пісня 217').click()
+  await page.getByRole('heading', { name: '217. Пісня 217' }).waitFor()
+  await page.locator('.slide').getByText('Отче небесний, Боже Могутній,').waitFor()
+  await shot(page, 'songs-many')
+})
+
+await step('два переклади, кілька віршів разом, історія', async () => {
+  await page.getByRole('tab', { name: 'Біблія' }).click()
+  await page.getByLabel('Переклад', { exact: true }).selectOption({ label: 'Огієнко (Біблія)' })
+  await page.getByLabel('Другий переклад').selectOption({ label: '+ King James Version' })
+  await page.getByLabel('Пошук у Біблії').fill('Ів 3:16-17')
+  await page.keyboard.press('Enter')
+  const s = page.locator('.slide.in-range').first()
+  await s.getByText('For God so loved').waitFor()
+  await s.getByText('16 Вірш 16').waitFor()
+  await s.click()
+  await page.waitForTimeout(500)
+  await shot(page, 'two')
+  await page.getByRole('radio', { name: 'По віршу' }).click()
+  await page.getByRole('button', { name: '16: показати' }).click()
+  await page.getByRole('button', { name: '18: показати' }).click({ modifiers: ['Shift'] })
+  await page.getByRole('heading', { name: 'Івана 3:16–18' }).waitFor()
+  await page.getByRole('radio', { name: 'Історія показу' }).click()
+  await page.locator('.list').getByText('Івана 3:16', { exact: true }).waitFor()
+  await page.getByRole('radio', { name: 'Книги' }).click()
+  await page.getByLabel('Другий переклад').selectOption('')
+})
+
+await step('конструктор слайдів', async () => {
+  await page.getByRole('tab', { name: 'Слайди' }).click()
+  await page.getByRole('button', { name: 'Нові слайди' }).click()
+  await page.getByLabel('Назва слайдів').fill('Проповідь')
+  await page.locator('[data-handle=text]').first().click()
+  await page.locator('.editor-props textarea').fill('Віра, надія, любов')
+  await page.getByRole('button', { name: 'Коло', exact: true }).click()
+  const el = page.locator('[data-handle=shape]')
+  const before = await el.boundingBox()
+  await page.mouse.move(before.x + 20, before.y + 40)
+  await page.mouse.down()
+  await page.mouse.move(before.x - 200, before.y + 60, { steps: 5 })
+  await page.mouse.up()
+  const after = await el.boundingBox()
+  assert.ok(after.x < before.x - 150, 'елемент має переміститися')
+  await page.getByRole('button', { name: 'Назад', exact: true }).click()
+  await page.getByRole('button', { name: 'Дві колонки' }).click()
+  await shot(page, 'editor')
+  await page.getByRole('button', { name: 'Зберегти' }).click()
+  await page.getByRole('heading', { name: 'Проповідь' }).waitFor()
+  assert.equal(await page.locator('.slide').count(), 2)
+  await page.getByRole('button', { name: '1: показати' }).click()
+  await page.locator('.monitor [data-live-body]').getByText('Віра, надія, любов').waitFor()
+})
+
+await step('титри для OBS', async () => {
+  const port = 20000 + Math.floor(Math.random() * 20000)
+  await page.getByRole('button', { name: 'Налаштування', exact: true }).click()
+  await page.getByLabel('Передавати текст в OBS', { exact: false }).check()
+  await page.getByLabel('Порт').fill(String(port))
+  await page.getByLabel('Порт').blur()
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(300)
+  const live = await (await fetch(`http://localhost:${port}/api/live`)).json()
+  assert.match(live.text, /Віра, надія, любов/)
+  assert.match(await (await fetch(`http://localhost:${port}/`)).text(), /EventSource/)
+})
+
+await step('слухання проповіді: пропозиція, цитата, автоматичний показ', async () => {
+  const monitor = page.locator('.monitor [data-live-body]')
+  await page.getByRole('button', { name: 'Слухати' }).click()
+  await page.getByText('Спершу введіть ключ').waitFor()
+  await page.getByRole('button', { name: 'Налаштування слухання' }).click()
+  await page.getByLabel('Ключ Deepgram').fill('test-key')
+  await page.getByRole('button', { name: 'Зберегти ключ' }).click()
+  await page.getByText('Ключ додано').waitFor()
+  await shot(page, 'speech-settings')
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Слухати' }).click()
+  await page.getByRole('button', { name: /Зупинити.*Слухаю/ }).waitFor()
+  await page.waitForTimeout(700)
+  assert.ok(audioBytes > 6000, `звук має надходити: ${audioBytes}`)
+  say('Відкриймо Євангеліє від', false)
+  say('Відкриймо Євангеліє від Івана, третій розділ,')
+  await page.locator('.found').getByText('Івана 3', { exact: true }).waitFor()
+  say('і прочитаємо шістнадцятий вірш.')
+  await page.locator('.found').getByText('Івана 3:16', { exact: true }).waitFor()
+  await monitor.getByText('Віра, надія').waitFor()
+  await shot(page, 'listening')
+  await page.locator('.found').getByRole('button', { name: 'Показати' }).click()
+  await monitor.getByText('Вірш 16 про любов').waitFor()
+  await page.getByRole('button', { name: 'Налаштування слухання' }).click()
+  await page.getByRole('radio', { name: 'Показувати одразу' }).click()
+  await page.keyboard.press('Escape')
+  say('А тепер наступний вірш.')
+  await monitor.getByText('Вірш 17 про любов').waitFor()
+  await page.getByLabel('Переклад', { exact: true }).selectOption('kjv')
+  say('and we know that all things work together for good to them that love God')
+  await page.locator('.found').getByText('схоже на цитату').waitFor()
+  await monitor.getByText('Вірш 17 про любов').waitFor()
+  await page.getByRole('button', { name: /Зупинити/ }).click()
+  await page.getByRole('button', { name: 'Слухати' }).waitFor()
+})
+
 await app.close()
+speechServer.close()
 assert.deepEqual(problems, [], 'помилки в консолі')
 console.log('Усе гаразд')

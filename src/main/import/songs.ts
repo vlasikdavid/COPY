@@ -1,4 +1,5 @@
 import { inflateSync } from 'node:zlib'
+import { reflow } from '../../shared/text'
 import type { ImportedSong } from '../../shared/types'
 
 const MAGIC = 'VisioBibleModule'
@@ -37,15 +38,54 @@ function unpack(data: Buffer): Buffer {
 }
 
 const tidy = (s: string): string =>
-  s.replace(/\r\n?/g, '\n').replace(/<\/?[a-z][^>\n]*>/gi, '').split('\n').map((l) => l.trim()).join('\n').trim()
+  s.replace(/\r\n?|\v/g, '\n').replace(/<\/?[a-z][^>\n]*>/gi, '').split('\n').map((l) => l.trim()).join('\n').trim()
 
-/** Частини пісні → формат редактора: [Мітка] і порожній рядок між слайдами. */
+/** Частини пісні → формат редактора: [Мітка] і порожній рядок між слайдами. Куплети без номера нумеруємо. */
 export function joinParts(parts: { name: string; text: string }[]): string {
-  return parts
-    .map((p) => ({ name: p.name.replace(/[[\]\n\r]/g, '').trim(), text: tidy(p.text) }))
+  const clean = parts
+    .map((p) => ({ name: p.name.replace(/[[\]\s]+/g, ' ').replace(/[:\s]+$/, '').trim(), text: reflow(tidy(p.text)) }))
     .filter((p) => p.text)
+    .map((p) => ({ ...p, name: p.name.charAt(0).toUpperCase() + p.name.slice(1).toLowerCase() }))
+  const verses = clean.filter((p) => p.name === 'Куплет').length
+  let n = 0
+  return clean
+    .map((p) => (p.name === 'Куплет' && verses > 1 ? { ...p, name: `Куплет ${++n}` } : p))
     .map((p) => (p.name ? `[${p.name}]\n${p.text}` : p.text))
     .join('\n\n')
+}
+
+/**
+ * Номер пісні у VisioBible буває у полі $ID$, на початку назви («100_О, як радісно») або лише як порядок у збірнику.
+ * $ID$, далекий від порядку, лишився від копіювання з іншої пісні.
+ */
+export function numberAndTitle(rawTitle: string, meta: string, index: number): { number: string; title: string } {
+  const title = rawTitle.trim()
+  const prefix = /^(\d{1,5})_\s*(.*)$/s.exec(title)
+  if (prefix) return { number: prefix[1], title: prefix[2] }
+  const id = /\$ID\$=[ \t]*(\d+)/.exec(meta)?.[1]
+  return { number: id && Math.abs(Number(id) - index) <= 60 ? id : String(index), title }
+}
+
+function toSong(book: string, index: number, rawTitle: string, author: string, meta: string, parts: { name: string; text: string }[]): ImportedSong | null {
+  const text = joinParts(parts)
+  if (!text) return null
+  const { number, title } = numberAndTitle(rawTitle, meta, index)
+  const first = text.split('\n').find((l) => l && !l.startsWith('['))!
+  const name = (title || first).replace(/[\s,;–—-]+$/, '')
+  return { title: name.charAt(0).toUpperCase() + name.slice(1), author, text, book, number }
+}
+
+/** «ПСАЛМОСПIВИ» з латинською I: виправляємо, інакше пошук і сортування її не знаходять. */
+const cyrillicTitle = (s: string): string => (/\p{Script=Cyrillic}/u.test(s) ? s.replace(/(?<=\p{Script=Cyrillic})I|I(?=\p{Script=Cyrillic})/gu, 'І') : s).trim()
+
+/** Збірник у JSON: { module, title, songs: [{ idx, title, tune, chunks: [{ type, text }] }] } */
+export function readJsonSongs(data: any): ImportedSong[] {
+  const book = cyrillicTitle(String(data.title ?? data.module ?? 'Збірник'))
+  return data.songs.flatMap((s: any, i: number) => {
+    if (!Array.isArray(s?.chunks)) return []
+    const parts = s.chunks.map((c: any) => ({ name: String(c?.type ?? ''), text: String(c?.text ?? '') }))
+    return toSong(book, Number(s.idx) || i + 1, String(s.title ?? ''), '', String(s.tune ?? ''), parts) ?? []
+  })
 }
 
 /** Пісенник VisioBible (.vbm). */
@@ -53,7 +93,7 @@ export function readVbm(data: Buffer): ImportedSong[] {
   if (data.length < 36 || data.toString('latin1', 0, 16) !== MAGIC) throw new Error('це не модуль VisioBible')
   try {
     const r = new Reader(unpack(data))
-    const book = r.str().trim()
+    const book = cyrillicTitle(r.str())
     r.str()
     r.u32()
     r.str()
@@ -64,14 +104,14 @@ export function readVbm(data: Buffer): ImportedSong[] {
       r.str()
       const author = r.str().trim()
       r.u32()
-      const number = /\$ID\$=[ \t]*([^\r\n]+)/.exec(r.str())?.[1].trim()
+      const meta = r.str()
       const parts: { name: string; text: string }[] = []
       for (let n = r.u32(); n > 0; n--) {
         parts.push({ name: r.str(), text: r.str() })
         r.u32()
       }
-      const text = joinParts(parts)
-      if (text) songs.push({ title: title || text.split('\n').find((l) => !l.startsWith('['))!, author, text, book, number })
+      const song = toSong(book, i + 1, title, author, meta, parts)
+      if (song) songs.push(song)
     }
     return songs
   } catch (e) {

@@ -1,18 +1,24 @@
 import { formatRef } from '../../shared/bible'
+import { splitLines, versePages } from '../../shared/paging'
 import { parseSong } from '../../shared/text'
-import type { Library, MediaItem, PlanItem, ResolvedTheme, Slide, Theme } from '../../shared/types'
+import type {
+  Background, BibleOpen, CustomDeck, CustomSlide, Library, MediaItem, PlanItem, ResolvedBackground, ResolvedElement, ResolvedTheme, Slide, Theme
+} from '../../shared/types'
 
 /** Те, що відкрито в центрі. Елемент плану без власного id. */
 export type Open =
   | { kind: 'song'; songId: string }
-  | { kind: 'bible'; translation: string; book: number; chapter: number; from: number | null; to: number | null }
+  | BibleOpen
   | { kind: 'media'; mediaId: string }
+  | { kind: 'deck'; deckId: string }
   | { kind: 'text'; id: string; title: string; text: string }
 
 export interface DeckSlide {
   key: string
   label: string
   slide: Slide
+  /** Для Біблії: які вірші на слайді */
+  verses?: [number, number]
 }
 
 export interface Deck {
@@ -21,11 +27,30 @@ export interface Deck {
   slides: DeckSlide[]
 }
 
-export function resolveTheme(theme: Theme, media: MediaItem[]): ResolvedTheme {
-  const { background, ...rest } = theme
-  if (background.kind !== 'media') return { ...rest, background }
+export interface Chapter {
+  id: string
+  verses: string[]
+  second: { text: string; chapter: number; verse: number }[]
+}
+
+export function resolveBackground(background: Background, media: MediaItem[]): ResolvedBackground {
+  if (background.kind !== 'media') return background
   const m = media.find((x) => x.id === background.mediaId)
-  return { ...rest, background: m ? { kind: 'media', file: m.file, mediaKind: m.kind } : { kind: 'color', color: '#000000' } }
+  return m ? { kind: 'media', file: m.file, mediaKind: m.kind } : { kind: 'color', color: '#000000' }
+}
+
+export function resolveTheme(theme: Theme, media: MediaItem[]): ResolvedTheme {
+  return { ...theme, background: resolveBackground(theme.background, media) }
+}
+
+export function resolveSlide(slide: CustomSlide, media: MediaItem[]): Slide {
+  const elements = slide.elements.flatMap((el): ResolvedElement[] => {
+    if (el.type !== 'image') return [el]
+    const { mediaId, ...rest } = el
+    const m = media.find((x) => x.id === mediaId)
+    return m ? [{ ...rest, file: m.file, mediaKind: m.kind }] : []
+  })
+  return { type: 'canvas', background: resolveBackground(slide.background, media), elements }
 }
 
 export function themeFor(lib: Library, id: string | null, fallback: string): ResolvedTheme {
@@ -33,71 +58,98 @@ export function themeFor(lib: Library, id: string | null, fallback: string): Res
   return resolveTheme(t, lib.media)
 }
 
-export function mediaSlide(m: MediaItem): Slide {
-  return { type: 'media', file: m.file, mediaKind: m.kind, name: m.name }
+function songSlides(text: string, key: string, theme: ResolvedTheme, maxLines: number): DeckSlide[] {
+  return parseSong(text).flatMap((s, i) => {
+    const pages = splitLines(s.text, maxLines)
+    return pages.map((t, p) => ({
+      key: `${key}:${i}${pages.length > 1 ? `.${p}` : ''}`,
+      label: pages.length > 1 && s.label ? `${s.label} (${p + 1}/${pages.length})` : s.label,
+      slide: { type: 'text' as const, text: t, footer: '', theme }
+    }))
+  })
 }
 
-export function buildDeck(lib: Library, open: Open, verses: string[], short: string): Deck | null {
-  if (open.kind === 'song') {
-    const song = lib.songs.find((s) => s.id === open.songId)
-    if (!song) return null
-    const theme = themeFor(lib, song.themeId, lib.settings.songThemeId)
+function bibleSlides(lib: Library, open: BibleOpen, chapter: Chapter, short: string, secondShort: string): DeckSlide[] {
+  const { settings } = lib
+  const { translation, book, from, to } = open
+  const theme = themeFor(lib, null, settings.bibleThemeId)
+  const range = open.together && from !== null
+  const parts = chapter.verses
+    .map((text, i) => ({ verse: i + 1, text, second: chapter.second[i]?.text ?? '' }))
+    .filter((v) => v.text && (!range || (v.verse >= from && v.verse <= (to ?? from))))
+  const pages = versePages(parts, settings.maxChars, !!range)
+  return pages.map((p) => {
+    const part = pages.filter((x) => x.from === p.from && x.to === p.to)
+    const at = part.indexOf(p)
+    const second = chapter.second[p.from - 1]
+    const last = chapter.second[p.to - 1]
+    const secondTo = last?.chapter === second?.chapter ? last?.verse : second?.verse
     return {
-      title: song.title,
-      subtitle: song.author,
-      slides: parseSong(song.text).map((s, i) => ({
-        key: `song:${song.id}:${i}`,
-        label: s.label,
-        slide: { type: 'text', text: s.text, footer: '', theme }
-      }))
+      key: `bible:${translation}:${book}:${open.chapter}:${p.from}-${p.to}${part.length > 1 ? `.${at}` : ''}`,
+      label: `${p.from === p.to ? p.from : `${p.from}–${p.to}`}${part.length > 1 ? ` (${at + 1}/${part.length})` : ''}`,
+      verses: [p.from, p.to] as [number, number],
+      slide: {
+        type: 'text' as const,
+        text: p.text,
+        footer: `${formatRef(book, open.chapter, p.from, p.to)} · ${short}`,
+        theme,
+        ...(p.second && second
+          ? { second: { text: p.second, footer: `${formatRef(book, second.chapter, second.verse, secondTo)} · ${secondShort}`, layout: settings.secondLayout } }
+          : {})
+      }
     }
-  }
-  if (open.kind === 'bible') {
-    const theme = themeFor(lib, null, lib.settings.bibleThemeId)
-    const { translation, book, chapter } = open
-    return {
-      title: formatRef(book, chapter, open.from, open.to),
-      subtitle: short,
-      slides: verses.flatMap((text, i) =>
-        text
-          ? [
-              {
-                key: `bible:${translation}:${book}:${chapter}:${i + 1}`,
-                label: String(i + 1),
-                slide: { type: 'text' as const, text, footer: `${formatRef(book, chapter, i + 1)} · ${short}`, theme }
-              }
-            ]
-          : []
-      )
+  })
+}
+
+export function deckSlides(deck: CustomDeck, media: MediaItem[]): DeckSlide[] {
+  return deck.slides.map((s, i) => ({ key: `deck:${deck.id}:${s.id}`, label: String(i + 1), slide: resolveSlide(s, media) }))
+}
+
+export function buildDeck(lib: Library, open: Open, chapter: Chapter, short: string, secondShort: string): Deck | null {
+  switch (open.kind) {
+    case 'song': {
+      const song = lib.songs.find((s) => s.id === open.songId)
+      if (!song) return null
+      return {
+        title: `${song.number ? `${song.number}. ` : ''}${song.title}`,
+        subtitle: [song.author, song.book].filter(Boolean).join(', '),
+        slides: songSlides(song.text, `song:${song.id}`, themeFor(lib, song.themeId, lib.settings.songThemeId), lib.settings.maxLines)
+      }
     }
-  }
-  if (open.kind === 'media') {
-    const m = lib.media.find((x) => x.id === open.mediaId)
-    if (!m) return null
-    return {
-      title: m.name,
-      subtitle: m.kind === 'image' ? 'Зображення' : 'Відео',
-      slides: [{ key: `media:${m.id}`, label: '', slide: mediaSlide(m) }]
+    case 'bible':
+      return {
+        title: formatRef(open.book, open.chapter, open.from, open.to),
+        subtitle: [short, chapter.second.length > 0 && secondShort].filter(Boolean).join(' + '),
+        slides: bibleSlides(lib, open, chapter, short, secondShort)
+      }
+    case 'media': {
+      const m = lib.media.find((x) => x.id === open.mediaId)
+      if (!m) return null
+      return {
+        title: m.name,
+        subtitle: m.kind === 'image' ? 'Зображення' : 'Відео',
+        slides: [{ key: `media:${m.id}`, label: '', slide: { type: 'media', file: m.file, mediaKind: m.kind, name: m.name } }]
+      }
     }
-  }
-  const theme = themeFor(lib, null, lib.settings.songThemeId)
-  return {
-    title: open.title,
-    subtitle: 'Оголошення',
-    slides: parseSong(open.text).map((s, i) => ({
-      key: `text:${open.id}:${i}`,
-      label: s.label,
-      slide: { type: 'text', text: s.text, footer: '', theme }
-    }))
+    case 'deck': {
+      const d = lib.decks.find((x) => x.id === open.deckId)
+      return d ? { title: d.title, subtitle: 'Власні слайди', slides: deckSlides(d, lib.media) } : null
+    }
+    case 'text':
+      return { title: open.title, subtitle: 'Текст', slides: songSlides(open.text, `text:${open.id}`, themeFor(lib, null, lib.settings.songThemeId), 0) }
   }
 }
 
 export function planTitle(lib: Library, item: PlanItem): string {
   switch (item.kind) {
-    case 'song':
-      return lib.songs.find((s) => s.id === item.songId)?.title ?? 'Пісню видалено'
+    case 'song': {
+      const s = lib.songs.find((x) => x.id === item.songId)
+      return s ? `${s.number ? `${s.number}. ` : ''}${s.title}` : 'Пісню видалено'
+    }
     case 'media':
       return lib.media.find((m) => m.id === item.mediaId)?.name ?? 'Файл видалено'
+    case 'deck':
+      return lib.decks.find((d) => d.id === item.deckId)?.title ?? 'Слайди видалено'
     case 'bible':
       return formatRef(item.book, item.chapter, item.from, item.to)
     case 'text':

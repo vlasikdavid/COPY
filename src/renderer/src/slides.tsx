@@ -1,6 +1,6 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { formatTimer, timerValue } from '../../shared/timer'
-import type { Alert, LiveState, ResolvedTheme, Slide, Timer } from '../../shared/types'
+import type { Alert, LiveState, ResolvedBackground, ResolvedElement, Slide, Timer } from '../../shared/types'
 
 export const mediaUrl = (file: string): string => `svitlo-media://media/${encodeURIComponent(file)}`
 
@@ -18,14 +18,13 @@ function MediaView({ file, kind, sound, loop, still }: {
   )
 }
 
-function BackgroundView({ theme, still }: { theme: ResolvedTheme; still: boolean }) {
-  const b = theme.background
+export function BackgroundView({ background: b, dim = 0, still }: { background: ResolvedBackground; dim?: number; still: boolean }) {
   return (
     <div className="bg">
       {b.kind === 'color' && <div style={{ background: b.color }} />}
       {b.kind === 'gradient' && <div style={{ background: `linear-gradient(155deg, ${b.from}, ${b.to})` }} />}
       {b.kind === 'media' && <MediaView file={b.file} kind={b.mediaKind} sound={false} loop still={still} />}
-      {theme.dim > 0 && <div className="dim" style={{ background: `rgb(0 0 0 / ${theme.dim})` }} />}
+      {dim > 0 && <div className="dim" style={{ background: `rgb(0 0 0 / ${dim})` }} />}
     </div>
   )
 }
@@ -33,26 +32,23 @@ function BackgroundView({ theme, still }: { theme: ResolvedTheme; still: boolean
 /** Найбільший шрифт у режимі «на весь слайд», % висоти: одне слово не має перетворюватися на плакат. */
 const MAX_SIZE = 24
 
-/** Підбирає розмір так, щоб текст був якнайбільший і ніколи не виходив за край. */
-export function TextView({ text, footer, theme }: { text: string; footer: string; theme: ResolvedTheme }) {
-  const box = useRef<HTMLDivElement>(null)
-  const words = useRef<HTMLDivElement>(null)
-  const fill = theme.fill ?? true
-
+/**
+ * Підбирає найбільший розмір, за якого вміст не виходить за рамку.
+ * fixed: бажаний розмір; тоді текст лише зменшується, якщо не вміщається.
+ */
+function useFit(box: RefObject<HTMLDivElement | null>, content: RefObject<HTMLDivElement | null>, fixed: number | null, max: number, keepLines: boolean, deps: unknown[]): void {
   useLayoutEffect(() => {
     const b = box.current!
-    const w = words.current!
+    const c = content.current!
+    const words = [...c.querySelectorAll<HTMLElement>('.words')]
     const fits = (size: number): boolean => {
-      w.style.fontSize = `${size}cqh`
-      // Не scrollHeight: у центрованому блоці він не враховує те, що вийшло за верхній край.
-      const first = w.offsetTop
-      const last = b.lastElementChild as HTMLElement
-      return last.offsetTop + last.offsetHeight - first <= b.clientHeight && w.scrollWidth <= b.clientWidth
+      c.style.fontSize = `${size}cqh`
+      return c.offsetHeight <= b.clientHeight && words.every((w) => w.scrollWidth <= w.clientWidth)
     }
-    const largest = (max: number): number => {
-      if (fits(max)) return max
-      let lo = 1
-      let hi = max
+    const largest = (limit: number): number => {
+      if (fits(limit)) return limit
+      let lo = 0.8
+      let hi = limit
       for (let i = 0; i < 9; i++) {
         const mid = (lo + hi) / 2
         if (fits(mid)) lo = mid
@@ -62,16 +58,16 @@ export function TextView({ text, footer, theme }: { text: string; footer: string
     }
     const fit = (): void => {
       if (!b.clientHeight) return
-      w.style.whiteSpace = 'pre-line'
-      let size = largest(fill ? MAX_SIZE : theme.size)
-      if (fill && text.includes('\n')) {
+      c.classList.remove('whole')
+      let size = largest(fixed ?? max)
+      if (fixed === null && keepLines) {
         // Рядки пісні краще не ламати, якщо через це текст не стає помітно меншим.
-        w.style.whiteSpace = 'pre'
-        const whole = largest(MAX_SIZE)
+        c.classList.add('whole')
+        const whole = largest(max)
         if (whole >= size * 0.7) size = whole
-        else w.style.whiteSpace = 'pre-line'
+        else c.classList.remove('whole')
       }
-      w.style.fontSize = `${size}cqh`
+      c.style.fontSize = `${size}cqh`
     }
     fit()
     const ro = new ResizeObserver(fit)
@@ -82,50 +78,77 @@ export function TextView({ text, footer, theme }: { text: string; footer: string
       alive = false
       ro.disconnect()
     }
-  }, [text, footer, theme, fill])
+  }, deps)
+}
 
+type TextSlide = Extract<Slide, { type: 'text' }>
+
+export function TextView({ text, footer, theme, second }: Omit<TextSlide, 'type'>) {
+  const box = useRef<HTMLDivElement>(null)
+  const content = useRef<HTMLDivElement>(null)
+  const fill = theme.fill ?? true
+  useFit(box, content, fill ? null : theme.size, MAX_SIZE, text.includes('\n'), [text, footer, theme, fill, second?.text, second?.footer, second?.layout])
+  const block = (t: string, f: string, extra = ''): ReactNode => (
+    <div className={`block ${extra}`}>
+      <div dir="auto" className="words" style={{ fontWeight: theme.bold ? 700 : 450, textTransform: theme.uppercase ? 'uppercase' : 'none' }}>{t}</div>
+      {f && <div className="footer">{f}</div>}
+    </div>
+  )
+  return (
+    <div ref={box} className={`slide-text ${fill ? 'fill' : ''} ${theme.position} font-${theme.font}`} style={{ color: theme.textColor, textAlign: theme.align }}>
+      <div ref={content} className={`content ${second ? second.layout : ''}`}>
+        {block(text, footer)}
+        {second && block(second.text, second.footer, 'second')}
+      </div>
+    </div>
+  )
+}
+
+function ElementText({ el }: { el: Extract<ResolvedElement, { type: 'text' }> }) {
+  const box = useRef<HTMLDivElement>(null)
+  const content = useRef<HTMLDivElement>(null)
+  useFit(box, content, el.size || null, 60, false, [el])
   return (
     <div
       ref={box}
-      className={`slide-text ${fill ? 'fill' : ''} ${theme.position} font-${theme.font}`}
-      style={{ color: theme.textColor, textAlign: theme.align }}
+      className={`el-text ${el.valign} font-${el.font}`}
+      style={{ color: el.color, textAlign: el.align, fontWeight: el.bold ? 700 : 450, fontStyle: el.italic ? 'italic' : 'normal' }}
     >
-      <div
-        ref={words}
-        className="words"
-        style={{ fontWeight: theme.bold ? 700 : 450, textTransform: theme.uppercase ? 'uppercase' : 'none' }}
-      >
-        {text}
-      </div>
-      {footer && <div className="footer">{footer}</div>}
+      <div ref={content} className="content"><div dir="auto" className="words">{el.text}</div></div>
     </div>
   )
 }
 
-function SlideBody({ slide, sound }: { slide: Slide; sound: boolean }) {
+export function ElementView({ el, still, sound }: { el: ResolvedElement; still: boolean; sound: boolean }) {
+  const frame: CSSProperties = { left: `${el.x}%`, top: `${el.y}%`, width: `${el.w}%`, height: `${el.h}%`, opacity: el.opacity }
+  if (el.type === 'text') return <div className="el" style={{ ...frame, background: el.fill || undefined }}><ElementText el={el} /></div>
+  if (el.type === 'shape') {
+    return <div className="el" style={{ ...frame, background: el.color, borderRadius: el.shape === 'ellipse' ? '50%' : el.shape === 'round' ? '3cqh' : 0 }} />
+  }
+  return <div className={`el fit-${el.fit}`} style={frame}><MediaView file={el.file} kind={el.mediaKind} sound={sound} loop still={still} /></div>
+}
+
+function SlideBody({ slide, sound, still = false }: { slide: Slide; sound: boolean; still?: boolean }) {
   if (slide.type === 'text') return <TextView {...slide} />
+  if (slide.type === 'canvas') return <>{slide.elements.map((el) => <ElementView key={el.id} el={el} still={still} sound={sound} />)}</>
   return (
     <div className="bg full">
-      <MediaView file={slide.file} kind={slide.mediaKind} sound={sound} loop={false} still={false} />
+      <MediaView file={slide.file} kind={slide.mediaKind} sound={sound} loop={false} still={still} />
     </div>
   )
 }
+
+const backgroundOf = (s: Slide | null): { background: ResolvedBackground; dim: number } | null =>
+  s?.type === 'text' ? { background: s.theme.background, dim: s.theme.dim } : s?.type === 'canvas' ? { background: s.background, dim: 0 } : null
 
 /** Нерухомий слайд для сітки: без анімацій і без відтворення відео. */
 export const Thumb = memo(function Thumb({ slide }: { slide: Slide }) {
+  const bg = backgroundOf(slide)
   return (
     <div className="stage">
       <div className="layer">
-        {slide.type === 'text' ? (
-          <>
-            <BackgroundView theme={slide.theme} still />
-            <TextView {...slide} />
-          </>
-        ) : (
-          <div className="bg full">
-            <MediaView file={slide.file} kind={slide.mediaKind} sound={false} loop={false} still />
-          </div>
-        )}
+        {bg && <BackgroundView {...bg} still />}
+        <SlideBody slide={slide} sound={false} still />
       </div>
     </div>
   )
@@ -180,9 +203,9 @@ function useLayers(id: string, slide: Slide | null, ms: number): { current: Show
 export function LiveView({ live, sound }: { live: LiveState; sound: boolean }) {
   const { slide, transition } = live
   const ms = transition === 'cut' ? 0 : live.transitionMs
-  const theme = slide?.type === 'text' ? slide.theme : null
+  const back = backgroundOf(slide)
   // Фон має власний ключ: між куплетами з однаковою темою він не блимає.
-  const bg = useLayers(theme ? JSON.stringify([theme.background, theme.dim]) : '', theme ? slide : null, ms)
+  const bg = useLayers(back ? JSON.stringify(back) : '', back ? slide : null, ms)
   const body = useLayers(slide ? JSON.stringify([live.key, slide]) : '', slide, ms)
   const enter = ms ? `enter-${transition}` : ''
 
@@ -190,9 +213,9 @@ export function LiveView({ live, sound }: { live: LiveState; sound: boolean }) {
     <div className="stage" style={{ ['--ms' as string]: `${ms}ms` }}>
       {[bg.previous, bg.current].map(
         (l) =>
-          l?.slide?.type === 'text' && (
+          l?.slide && (
             <div key={l.id} className={`layer ${l === bg.current ? (ms ? 'enter-fade' : '') : bg.current.slide ? '' : 'leave'}`}>
-              <BackgroundView theme={l.slide.theme} still={false} />
+              <BackgroundView {...backgroundOf(l.slide)!} still={false} />
             </div>
           )
       )}

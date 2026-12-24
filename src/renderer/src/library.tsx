@@ -2,13 +2,13 @@ import { ChevronLeft, ChevronRight, FileUp, Plus, StickyNote, Trash2 } from 'luc
 import { useEffect, useMemo, useState } from 'react'
 import { BOOKS, formatRef, parseRef } from '../../shared/bible'
 import { normalize } from '../../shared/text'
-import type { BibleHit, Library, PlanItem, Song, TranslationInfo } from '../../shared/types'
+import type { BibleHit, CustomDeck, Library, PlanItem, Song, TranslationInfo } from '../../shared/types'
 import { planTitle, type Open } from './deck'
 import { mediaUrl } from './slides'
-import { Empty } from './ui'
+import { Empty, Segmented } from './ui'
 
 export type ImportFrom = (source: 'songs' | 'bible' | 'folder') => void
-export type Tab = 'plan' | 'songs' | 'bible' | 'media'
+export type Tab = 'plan' | 'songs' | 'bible' | 'decks' | 'media'
 
 interface Props {
   lib: Library
@@ -20,7 +20,10 @@ interface Props {
 
 const order = new Intl.Collator('uk', { numeric: true })
 
-const KIND = { song: 'Пісня', bible: 'Біблія', media: 'Медіа', text: 'Оголошення' }
+/** Більше рядків список показує помітно повільніше */
+const LIMIT = 200
+
+const KIND = { song: 'Пісня', bible: 'Біблія', media: 'Медіа', text: 'Текст', deck: 'Слайди' }
 
 export function PlanTab({ lib, save, setOpen, planId, editText }: Props & {
   planId: string | null
@@ -93,14 +96,14 @@ export function PlanTab({ lib, save, setOpen, planId, editText }: Props & {
 export function SongsTab({ lib, open, setOpen, editSong, importFrom }: Props & { editSong: (s: Song | null) => void; importFrom: ImportFrom }) {
   const [query, setQuery] = useState('')
   const [book, setBook] = useState('')
-  const index = useMemo(
+  const all = useMemo(
     () =>
       [...lib.songs]
         .sort((a, b) => order.compare(a.book ?? '', b.book ?? '') || order.compare(a.number ?? '', b.number ?? '') || order.compare(a.title, b.title))
-        .filter((s) => !book || s.book === book)
         .map((song) => ({ song, title: normalize(song.title), all: normalize(`${song.title} ${song.author} ${song.text}`) })),
-    [lib.songs, book]
+    [lib.songs]
   )
+  const index = useMemo(() => (book ? all.filter((s) => s.song.book === book) : all), [all, book])
   const books = useMemo(() => [...new Set(lib.songs.map((s) => s.book).filter((b) => b !== undefined))].sort(order.compare), [lib.songs])
   const q = normalize(query)
   // Спершу номер пісні, далі назва, далі слова.
@@ -111,7 +114,7 @@ export function SongsTab({ lib, open, setOpen, editSong, importFrom }: Props & {
       <input type="search" placeholder="Номер, назва або слова пісні" aria-label="Пошук пісень" value={query} onChange={(e) => setQuery(e.target.value)} />
       <div className="tools">
         <button onClick={() => editSong(null)}><Plus size={16} />Нова пісня</button>
-        <button className="quiet end" title="Пісенники VisioBible .vbm або тексти .txt" onClick={() => importFrom('songs')}><FileUp size={16} />Імпорт</button>
+        <button className="quiet end" title="Пісенники VisioBible .vbm, архів .zip із даними або тексти .txt" onClick={() => importFrom('songs')}><FileUp size={16} />Імпорт</button>
       </div>
       {books.length > 0 && (
         <select aria-label="Пісенник" value={book} onChange={(e) => setBook(e.target.value)}>
@@ -121,7 +124,7 @@ export function SongsTab({ lib, open, setOpen, editSong, importFrom }: Props & {
       )}
       {found.length === 0 && <Empty title={q ? 'Нічого не знайдено' : 'Пісень ще немає'} />}
       <ul className="list">
-        {found.map(({ song }) => (
+        {found.slice(0, LIMIT).map(({ song }) => (
           <li key={song.id} className={open?.kind === 'song' && open.songId === song.id ? 'selected' : ''}>
             <button className="row" onClick={() => setOpen({ kind: 'song', songId: song.id })} onDoubleClick={() => editSong(song)}>
               <b>{song.number && <span className="num">{song.number}</span>}{song.title}</b>
@@ -129,6 +132,7 @@ export function SongsTab({ lib, open, setOpen, editSong, importFrom }: Props & {
             </button>
           </li>
         ))}
+        {found.length > LIMIT && <li className="hint more">Показано {LIMIT} з {found.length}. Введіть номер або слова, щоб звузити.</li>}
       </ul>
     </>
   )
@@ -141,6 +145,7 @@ export function BibleTab({ lib, save, open, setOpen, fail, translations, reload,
 }) {
   const [query, setQuery] = useState('')
   const [hits, setHits] = useState<BibleHit[] | null>(null)
+  const [history, setHistory] = useState(false)
   const translation = lib.settings.translation
   const ref = parseRef(query)
   const at = open?.kind === 'bible' ? open : null
@@ -159,7 +164,7 @@ export function BibleTab({ lib, save, open, setOpen, fail, translations, reload,
   }, [query, translation])
 
   const go = (book: number, chapter: number, from: number | null = null, to: number | null = null): void =>
-    setOpen({ kind: 'bible', translation, book, chapter, from, to })
+    setOpen({ kind: 'bible', translation, book, chapter, from, to, together: !!from && !!to && to > from })
   const current = translations.find((t) => t.id === translation)
   const remove = async (): Promise<void> => {
     if (!current || !(await window.svitlo.confirm(`Видалити переклад «${current.name}» з програми?`, 'Видалити'))) return
@@ -200,6 +205,15 @@ export function BibleTab({ lib, save, open, setOpen, fail, translations, reload,
         {current?.custom && <button className="icon" aria-label="Видалити переклад" title="Видалити переклад" onClick={() => void remove()}><Trash2 size={16} /></button>}
         <button className="icon" aria-label="Додати переклад" title="Додати переклад: MyBible .SQLite3, BibleQuote .zip або bibleqt.ini, JSON" onClick={() => importFrom('bible')}><FileUp size={16} /></button>
       </div>
+      <select
+        aria-label="Другий переклад"
+        value={lib.settings.secondTranslation ?? ''}
+        onChange={(e) => save({ settings: { ...lib.settings, secondTranslation: e.target.value || null } })}
+      >
+        <option value="">Без другого перекладу</option>
+        {translations.filter((t) => t.id !== translation).map((t) => <option key={t.id} value={t.id}>+ {t.name}</option>)}
+      </select>
+      <Segmented label="Перегляд" value={history ? 'history' : 'books'} onChange={(v) => setHistory(v === 'history')} options={[['books', 'Книги'], ['history', 'Історія показу']]} />
       {hits ? (
         <>
           {hits.length === 0 && <Empty title="Нічого не знайдено"><p>Спробуйте інше слово або початок слова.</p></Empty>}
@@ -214,6 +228,21 @@ export function BibleTab({ lib, save, open, setOpen, fail, translations, reload,
             ))}
           </ul>
         </>
+      ) : history ? (
+        lib.history.length ? (
+          <ul className="list">
+            {lib.history.map((h) => (
+              <li key={h.id}>
+                <button className="row" onClick={() => setOpen(h.open)}>
+                  <b>{h.title}</b>
+                  <small>{new Date(h.at).toLocaleString('uk', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}</small>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <Empty title="Ще нічого не показували" />
+        )
       ) : (
         <div className="books">
           {BOOKS.map((b, i) => (
@@ -230,6 +259,25 @@ export function BibleTab({ lib, save, open, setOpen, fail, translations, reload,
           <button className="icon" aria-label="Наступний розділ" onClick={() => go(at.book, at.chapter + 1)}><ChevronRight size={18} /></button>
         </div>
       )}
+    </>
+  )
+}
+
+export function DecksTab({ lib, open, setOpen, edit }: Props & { edit: (d: CustomDeck | null) => void }) {
+  return (
+    <>
+      <div className="tools"><button onClick={() => edit(null)}><Plus size={16} />Нові слайди</button></div>
+      {lib.decks.length === 0 && <Empty title="Власних слайдів ще немає"><p>Створіть слайди з текстом, фото, відео та фігурами: для проповіді, оголошень чи привітань.</p></Empty>}
+      <ul className="list">
+        {lib.decks.map((d) => (
+          <li key={d.id} className={open?.kind === 'deck' && open.deckId === d.id ? 'selected' : ''}>
+            <button className="row" onClick={() => setOpen({ kind: 'deck', deckId: d.id })} onDoubleClick={() => edit(d)}>
+              <b>{d.title}</b>
+              <small>Слайдів: {d.slides.length}</small>
+            </button>
+          </li>
+        ))}
+      </ul>
     </>
   )
 }

@@ -1,13 +1,12 @@
-import { mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { Bibles } from '../src/main/bibles'
-import { readJsonBible } from '../src/main/import/bibles'
 import { serve } from '../src/main/media'
 import { Store } from '../src/main/store'
 import { BOOKS, findBook, formatRef, parseBibleFile, parseRef } from '../src/shared/bible'
-import { normalize, parseSong } from '../src/shared/text'
+import { normalize, parseSong, reflow } from '../src/shared/text'
 import { defaultTimer, formatTimer, nextOccurrence, pauseTimer, startTimer, timerValue } from '../src/shared/timer'
 
 const tmp = (): string => mkdtempSync(join(tmpdir(), 'svitlo-'))
@@ -21,6 +20,14 @@ describe('пісні', () => {
       { label: 'Приспів', text: 'г' }
     ])
     expect(parseSong(' \n\n ')).toEqual([])
+  })
+})
+
+describe('відновлення рядків', () => {
+  it('з’єднує обрізані рядки й не чіпає справжні', () => {
+    expect(reflow('Отче небесний, Боже\nМогутній, Ти\nУтішитель, Дух\nПравди Ти, Всюди\nприсутній і\nВсевидючий, Будь тут\nіз нами, нас просвіти!'))
+      .toBe('Отче небесний, Боже Могутній,\nТи Утішитель, Дух Правди Ти,\nВсюди присутній і Всевидючий,\nБудь тут із нами, нас просвіти!')
+    expect(reflow('Боже великий, єдиний,\nНам Україну храни')).toBe('Боже великий, єдиний,\nНам Україну храни')
   })
 })
 
@@ -65,12 +72,23 @@ describe('тексти Біблії', () => {
     expect((await bibles.search('kjv', 'god so loved the world'))[0]).toMatchObject({ book: 42, chapter: 3, verse: 16 })
     expect((await bibles.search('kp', 'світло темряві')).length).toBeGreaterThan(0)
   })
+  it('знаходить вірш за цитатою', async () => {
+    const q = (t: string): Promise<unknown> => bibles.quote('kjv', t)
+    expect(await q('for god so loved the world that he gave his only son')).toMatchObject({ book: 42, chapter: 3, verse: 16 })
+    expect(await q('good morning everyone and welcome to our service today please sit down')).toBeNull()
+    expect(await q('короткі слова')).toBeNull()
+  })
+  it('узгоджує два переклади', async () => {
+    const p = await bibles.parallel('kjv', 'kp', 42, 3)
+    expect(p[15]).toMatchObject({ chapter: 3, verse: 16 })
+    expect(p[15].text).toMatch(/Бог/)
+  })
   it('імпортує інший переклад і відхиляє неповний', async () => {
     const dir = tmp()
     const file = join(dir, 'мій.json')
     writeFileSync(file, JSON.stringify({ books: BOOKS.map(() => ({ chapters: [{ chapter: 1, verses: [{ verse: 2, text: 'б' }] }] })) }))
     const b = new Bibles('resources/bibles', join(dir, 'own'))
-    const t = await b.add(readJsonBible(readFileSync(file), 'мій'))
+    const t = await b.add(parseBibleFile(JSON.parse(readFileSync(file, 'utf8')), 'мій'))
     expect(t.name).toBe('мій')
     expect(await b.chapter(t.id, 0, 1)).toEqual(['', 'б'])
     expect(() => parseBibleFile({ books: [] }, 'x')).toThrow()
@@ -101,15 +119,24 @@ describe('таймер', () => {
 
 describe('збереження', () => {
   it('переживає пошкоджений файл завдяки копії', async () => {
-    const p = join(tmp(), 'library.json')
-    const s = new Store(p)
+    const dir = tmp()
+    const p = join(dir, 'library.json')
+    const s = new Store(dir)
     await s.save({ plan: [{ id: '1', kind: 'text', title: 'а', text: 'б' }] })
-    await s.save({ songs: [] })
-    expect(JSON.parse(readFileSync(p, 'utf8')).songs).toEqual([])
+    await s.save({ history: [] })
     writeFileSync(p, '{зламано')
-    const again = new Store(p)
-    expect(again.data.plan).toHaveLength(1)
-    expect(existsSync(`${p}.bak`)).toBe(true)
+    expect(new Store(dir).data.plan).toHaveLength(1)
+  })
+  it('пісні лежать окремо і переходять зі старої версії', async () => {
+    const dir = tmp()
+    writeFileSync(join(dir, 'library.json'), JSON.stringify({ songs: [{ id: 'x', title: 'Стара', author: '', text: 'а', themeId: null }], plan: [] }))
+    const s = new Store(dir)
+    expect(s.data.songs.map((x) => x.title)).toEqual(['Стара'])
+    expect(s.data.settings.maxLines).toBe(8)
+    await s.save({ songs: s.data.songs })
+    await s.save({ plan: [] })
+    expect(JSON.parse(readFileSync(join(dir, 'library.json'), 'utf8')).songs).toBeUndefined()
+    expect(new Store(dir).data.songs).toHaveLength(1)
   })
 })
 

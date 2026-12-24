@@ -3,10 +3,16 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { basename, join } from 'node:path'
 import { normalize } from '../shared/text'
-import type { BibleFile, BibleHit, TranslationInfo } from '../shared/types'
+import { mapPlace } from '../shared/versification'
+import type { BibleFile, BibleHit, QuoteHit, TranslationInfo } from '../shared/types'
+
+/** Початок слова замість цілого: «полюбив» і «полюбивши» вважаємо одним. */
+const stems = (s: string): string[] =>
+  normalize(s).split(' ').filter((w) => w.length > 2).map((w) => w.slice(0, 5))
 
 export class Bibles {
   private cache = new Map<string, Promise<BibleFile>>()
+  private quotes = new Map<string, { verses: BibleHit[]; postings: Map<string, number[]> }>()
   private index = new Map<string, { hit: BibleHit; norm: string }[]>()
 
   constructor(
@@ -53,6 +59,7 @@ export class Bibles {
     await writeFile(join(this.custom, `${id}.json`), JSON.stringify({ id, ...parsed }))
     this.cache.delete(id)
     this.index.delete(id)
+    this.quotes.delete(id)
     return { id, short: parsed.short, name: parsed.name, lang: parsed.lang, custom: true }
   }
 
@@ -61,10 +68,66 @@ export class Bibles {
     await rm(join(this.custom, `${basename(id)}.json`), { force: true })
     this.cache.delete(id)
     this.index.delete(id)
+    this.quotes.delete(id)
   }
 
   async chapter(id: string, book: number, chapter: number): Promise<string[]> {
     return (await this.get(id)).books[book]?.[chapter - 1] ?? []
+  }
+
+  async parallel(id: string, second: string, book: number, chapter: number): Promise<{ text: string; chapter: number; verse: number }[]> {
+    const from = (await this.get(id)).books
+    const to = (await this.get(second)).books
+    return (from[book]?.[chapter - 1] ?? []).map((_, i) => {
+      const p = mapPlace(from, to, book, { chapter, verse: i + 1 })
+      return p ? { text: to[book][p.chapter - 1][p.verse - 1], ...p } : { text: '', chapter, verse: i + 1 }
+    })
+  }
+
+  /** Шукає вірш, найбільше схожий на почуту фразу. Рідкісні слова важать більше за часті. */
+  async quote(id: string, text: string): Promise<QuoteHit | null> {
+    const words = [...new Set(stems(text))]
+    if (words.length < 5) return null
+    let q = this.quotes.get(id)
+    if (!q) {
+      const { books } = await this.get(id)
+      const verses: BibleHit[] = []
+      const postings = new Map<string, number[]>()
+      books.forEach((chapters, book) =>
+        chapters.forEach((list, c) =>
+          list.forEach((t, v) => {
+            if (!t) return
+            const n = verses.push({ book, chapter: c + 1, verse: v + 1, text: t }) - 1
+            for (const s of new Set(stems(t))) {
+              const p = postings.get(s)
+              if (p) p.push(n)
+              else postings.set(s, [n])
+            }
+          })
+        )
+      )
+      q = { verses, postings }
+      this.quotes.set(id, q)
+    }
+    const weight = (n: number): number => Math.log(q.verses.length / n)
+    const score = new Map<number, { sum: number; hits: number }>()
+    let total = 0
+    for (const w of words) {
+      const p = q.postings.get(w)
+      // Слово, якого немає в перекладі, теж знижує певність.
+      total += p ? weight(p.length) : 6
+      for (const n of p ?? []) {
+        const s = score.get(n) ?? { sum: 0, hits: 0 }
+        s.sum += weight(p!.length)
+        s.hits++
+        score.set(n, s)
+      }
+    }
+    let best = -1
+    let top = 0
+    for (const [n, s] of score) if (s.hits >= 5 && s.sum > top) [best, top] = [n, s.sum]
+    const confidence = best < 0 ? 0 : top / total
+    return confidence >= 0.62 ? { ...q.verses[best], confidence: Math.min(0.99, confidence) } : null
   }
 
   async search(id: string, query: string, limit = 100): Promise<BibleHit[]> {

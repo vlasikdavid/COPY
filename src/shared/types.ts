@@ -49,9 +49,60 @@ export interface Theme {
   position: 'top' | 'center' | 'bottom'
 }
 
+/** Елемент власного слайда. Координати й розміри у відсотках від слайда. */
+export type SlideElement = { id: string; x: number; y: number; w: number; h: number; opacity: number } & (
+  | {
+      type: 'text'
+      text: string
+      color: string
+      /** 0: найбільший, що вміщається */
+      size: number
+      font: 'sans' | 'serif'
+      bold: boolean
+      italic: boolean
+      align: 'left' | 'center' | 'right'
+      valign: 'top' | 'center' | 'bottom'
+      /** Колір підкладки або порожній рядок */
+      fill: string
+    }
+  | { type: 'image'; mediaId: string; fit: 'contain' | 'cover' }
+  | { type: 'shape'; shape: 'rect' | 'round' | 'ellipse'; color: string }
+)
+
+export interface CustomSlide {
+  id: string
+  background: Background
+  elements: SlideElement[]
+}
+
+export interface CustomDeck {
+  id: string
+  title: string
+  slides: CustomSlide[]
+}
+
+export type BibleOpen = {
+  kind: 'bible'
+  translation: string
+  book: number
+  chapter: number
+  from: number | null
+  to: number | null
+  /** Вибрані вірші разом на слайді */
+  together?: boolean
+}
+
+export interface HistoryItem {
+  id: string
+  title: string
+  at: number
+  open: BibleOpen | { kind: 'song'; songId: string } | { kind: 'deck'; deckId: string }
+}
+
 export type PlanItem =
   | { id: string; kind: 'song'; songId: string }
-  | { id: string; kind: 'bible'; translation: string; book: number; chapter: number; from: number; to: number }
+  | { id: string; kind: 'bible'; translation: string; book: number; chapter: number; from: number; to: number; together?: boolean }
+  | { id: string; kind: 'deck'; deckId: string }
   | { id: string; kind: 'media'; mediaId: string }
   | { id: string; kind: 'text'; title: string; text: string }
 
@@ -72,6 +123,21 @@ export interface Settings {
   translation: string
   safeMode: boolean
   outputs: SavedOutput[]
+  /** Другий переклад на тому самому слайді */
+  secondTranslation: string | null
+  secondLayout: 'rows' | 'columns'
+  /** Довші куплети діляться на кілька слайдів; 0: не ділити */
+  maxLines: number
+  /** Скільки знаків Біблії вміщати на слайд */
+  maxChars: number
+  /** Слухання проповіді */
+  speechMode: 'suggest' | 'auto'
+  speechDevice: string
+  speechNoise: boolean
+  speechQuotes: boolean
+  /** Титри для OBS на http://localhost:порт */
+  obs: boolean
+  obsPort: number
 }
 
 export interface Library {
@@ -79,6 +145,8 @@ export interface Library {
   media: MediaItem[]
   themes: Theme[]
   plan: PlanItem[]
+  decks: CustomDeck[]
+  history: HistoryItem[]
   settings: Settings
 }
 
@@ -87,8 +155,21 @@ export interface ResolvedTheme extends Omit<Theme, 'background'> {
   background: Exclude<Background, { kind: 'media' }> | { kind: 'media'; file: string; mediaKind: 'image' | 'video' }
 }
 
+export type ResolvedBackground = ResolvedTheme['background']
+
+export type ResolvedElement =
+  | Extract<SlideElement, { type: 'text' | 'shape' }>
+  | (Omit<Extract<SlideElement, { type: 'image' }>, 'mediaId'> & { file: string; mediaKind: 'image' | 'video' })
+
 export type Slide =
-  | { type: 'text'; text: string; footer: string; theme: ResolvedTheme }
+  | {
+      type: 'text'
+      text: string
+      footer: string
+      theme: ResolvedTheme
+      second?: { text: string; footer: string; layout: 'rows' | 'columns' }
+    }
+  | { type: 'canvas'; background: ResolvedBackground; elements: ResolvedElement[] }
   | { type: 'media'; file: string; mediaKind: 'image' | 'video'; name: string }
 
 export interface Alert {
@@ -167,6 +248,17 @@ export interface BibleHit {
   text: string
 }
 
+export interface QuoteHit extends BibleHit {
+  confidence: number
+}
+
+export interface SpeechEvent {
+  status: 'off' | 'connecting' | 'listening' | 'reconnecting' | 'error'
+  message?: string
+  text?: string
+  final?: boolean
+}
+
 export interface SvitloApi {
   loadLibrary(): Promise<Library>
   saveLibrary(patch: Partial<Library>): Promise<void>
@@ -178,6 +270,17 @@ export interface SvitloApi {
   removeTranslation(id: string): Promise<void>
   chapter(translation: string, book: number, chapter: number): Promise<string[]>
   searchBible(translation: string, query: string): Promise<BibleHit[]>
+  /** Ті самі вірші в іншому перекладі, узгоджені за нумерацією */
+  parallel(translation: string, second: string, book: number, chapter: number): Promise<{ text: string; chapter: number; verse: number }[]>
+  /** Вірш, який цитують, не називаючи місця */
+  findQuote(translation: string, text: string): Promise<QuoteHit | null>
+  hasSpeechKey(): Promise<boolean>
+  /** Порожній рядок видаляє ключ */
+  setSpeechKey(key: string): Promise<{ stored: boolean }>
+  startSpeech(): Promise<boolean>
+  stopSpeech(): Promise<void>
+  speechAudio(pcm: ArrayBuffer): void
+  onSpeech(cb: (e: SpeechEvent) => void): () => void
   /** Системне вікно «Так / Скасувати» */
   confirm(message: string, action: string): Promise<boolean>
   getLive(): Promise<LiveState>

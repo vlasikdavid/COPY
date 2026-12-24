@@ -45,7 +45,17 @@ export const defaultSettings: Settings = {
   bibleThemeId: 'scripture',
   translation: 'kp',
   safeMode: false,
-  outputs: []
+  outputs: [],
+  secondTranslation: null,
+  secondLayout: 'rows',
+  maxLines: 8,
+  maxChars: 320,
+  speechMode: 'suggest',
+  speechDevice: '',
+  speechNoise: false,
+  speechQuotes: true,
+  obs: false,
+  obsPort: 8765
 }
 
 export const defaultLibrary: Library = {
@@ -106,6 +116,8 @@ And grace will lead me home.`
   media: [],
   themes: defaultThemes,
   plan: [],
+  decks: [],
+  history: [],
   settings: defaultSettings
 }
 

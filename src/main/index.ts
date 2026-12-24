@@ -1,11 +1,14 @@
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, session } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, safeStorage, session, systemPreferences } from 'electron'
 import { emptyLive } from '../shared/defaults'
 import type { ImportResult, Library, LiveState, MediaItem, OutputRole, TranslationInfo } from '../shared/types'
 import { Bibles } from './bibles'
 import { importPaths } from './import'
 import { importFile, MEDIA_EXTENSIONS, removeFile, serve } from './media'
+import { ObsServer } from './obs'
 import { Outputs } from './outputs'
+import { Speech } from './speech'
 import { Store } from './store'
 
 protocol.registerSchemesAsPrivileged([
@@ -24,7 +27,7 @@ function load(win: BrowserWindow, page: 'index' | 'output', role?: OutputRole): 
 function start(): void {
   const userData = app.getPath('userData')
   const mediaDir = join(userData, 'media')
-  const store = new Store(join(userData, 'library.json'))
+  const store = new Store(userData)
   const bibles = new Bibles(
     app.isPackaged ? join(process.resourcesPath, 'bibles') : join(app.getAppPath(), 'resources/bibles'),
     join(userData, 'bibles')
@@ -51,7 +54,9 @@ function start(): void {
       }
     }
     broadcast('live', live)
+    obs.push()
   }
+  const obs = new ObsServer(() => live)
 
   const outputs = new Outputs(
     () => operator,
@@ -63,7 +68,44 @@ function start(): void {
   )
 
   protocol.handle('svitlo-media', (request) => serve(mediaDir, request))
-  session.defaultSession.setPermissionRequestHandler((_wc, _permission, cb) => cb(false))
+  // Єдиний дозвіл: звук для вікна оператора, щоб слухати проповідь.
+  session.defaultSession.setPermissionRequestHandler((wc, permission, cb, details) => {
+    const types = (details as Electron.MediaAccessPermissionRequest).mediaTypes ?? []
+    cb(permission === 'media' && wc === operator?.webContents && types.every((t) => t === 'audio'))
+  })
+
+  // Ключ шифрує система (Keychain на Mac, DPAPI на Windows). Якщо шифрування немає, він живе лише до закриття.
+  const keyFile = join(userData, 'speech.key')
+  let speechKey: string | null = null
+  try {
+    if (existsSync(keyFile)) speechKey = safeStorage.decryptString(readFileSync(keyFile))
+  } catch (e) {
+    console.error('Не вдалося розшифрувати ключ', e)
+  }
+  const speech = new Speech(
+    () => speechKey,
+    (e) => operator?.webContents.send('speech', e),
+    process.env.SVITLO_SPEECH_URL
+  )
+  ipcMain.handle('speech:has-key', () => !!speechKey)
+  ipcMain.handle('speech:set-key', (_e, key: string) => {
+    speechKey = String(key).trim() || null
+    if (speechKey && safeStorage.isEncryptionAvailable()) {
+      writeFileSync(keyFile, safeStorage.encryptString(speechKey), { mode: 0o600 })
+      return { stored: true }
+    }
+    rmSync(keyFile, { force: true })
+    return { stored: false }
+  })
+  ipcMain.handle('speech:start', async () => {
+    const fake = app.commandLine.hasSwitch('use-fake-device-for-media-stream')
+    if (process.platform === 'darwin' && !fake && !(await systemPreferences.askForMediaAccess('microphone'))) {
+      throw new Error('macOS не дозволяє слухати мікрофон. Увімкніть «Світло» в «Системні параметри → Приватність і безпека → Мікрофон».')
+    }
+    return speech.start()
+  })
+  ipcMain.handle('speech:stop', () => speech.stop())
+  ipcMain.on('speech:audio', (_e, pcm: ArrayBuffer) => speech.audio(pcm))
 
   const pick = async (name: string, extensions: string[], multi: boolean): Promise<string[]> => {
     if (!operator) return []
@@ -75,14 +117,15 @@ function start(): void {
   }
 
   ipcMain.handle('library:load', () => store.data)
-  ipcMain.handle('library:save', (_e, patch: Partial<Library>) => {
+  ipcMain.handle('library:save', async (_e, patch: Partial<Library>) => {
     // Список екранів веде головний процес, інтерфейс не має його перезаписувати.
     if (patch.settings) patch.settings = { ...patch.settings, outputs: store.data.settings.outputs }
-    return store.save(patch)
+    await store.save(patch)
+    if (patch.settings) await obs.set(patch.settings.obs, patch.settings.obsPort)
   })
   ipcMain.handle('modules:import', async (_e, source: 'songs' | 'bible' | 'folder'): Promise<ImportResult | null> => {
     let paths: string[] = []
-    if (source === 'songs') paths = await pick('Пісні та пісенники', ['vbm', 'txt', 'zip'], true)
+    if (source === 'songs') paths = await pick('Пісні та пісенники', ['vbm', 'txt', 'zip', 'json'], true)
     else if (source === 'bible') paths = await pick('Переклади Біблії', ['sqlite3', 'SQLite3', 'zip', 'ini', 'json'], true)
     else if (operator) {
       const r = await dialog.showOpenDialog(operator, { properties: ['openDirectory'], message: 'Виберіть теку VisioBible або її теку Modules' })
@@ -104,6 +147,8 @@ function start(): void {
   ipcMain.handle('bible:list', () => bibles.list())
   ipcMain.handle('bible:chapter', (_e, t: string, b: number, c: number) => bibles.chapter(t, b, c))
   ipcMain.handle('bible:search', (_e, t: string, q: string) => bibles.search(t, q))
+  ipcMain.handle('bible:parallel', (_e, t: string, s: string, b: number, c: number) => bibles.parallel(t, s, b, c))
+  ipcMain.handle('bible:quote', (_e, t: string, text: string) => bibles.quote(t, text))
   // Не window.confirm: у Windows після нього поля вводу в Electron втрачають фокус.
   ipcMain.handle('confirm', async (_e, message: string, action: string) => {
     if (!operator) return false
@@ -133,6 +178,7 @@ function start(): void {
     operator.on('moved', () => broadcast('outputs', outputs.state()))
     operator.on('closed', () => {
       operator = null
+      speech.stop()
       outputs.closeAll()
     })
     load(operator, 'index')
@@ -140,6 +186,7 @@ function start(): void {
   }
 
   createOperator()
+  if (store.data.settings.obs) obs.set(true, store.data.settings.obsPort).catch((e) => console.error(e))
   app.on('activate', () => {
     if (!operator) createOperator()
   })
@@ -151,6 +198,8 @@ function start(): void {
   // Допис бібліотеки перед виходом. Повторний app.quit() звідси Electron ігнорує, тому exit.
   app.on('will-quit', (e) => {
     e.preventDefault()
+    speech.stop()
+    obs.close()
     void store.flush().finally(() => app.exit(0))
   })
 }

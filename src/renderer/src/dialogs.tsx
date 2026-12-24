@@ -1,5 +1,5 @@
 import { Copy, FolderInput, Monitor, Plus, Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { parseSong } from '../../shared/text'
 import { pauseTimer, resetTimer, startTimer } from '../../shared/timer'
 import type { Alert, Background, ImportResult, Library, LiveState, OutputRole, OutputsState, PlanItem, Song, Theme, Timer, Transition } from '../../shared/types'
@@ -302,11 +302,26 @@ export function SettingsDialog({ lib, save, importFolder, onClose }: { lib: Libr
       {s.transition !== 'cut' && (
         <Field label={`Тривалість: ${(s.transitionMs / 1000).toFixed(1)} с`}><input type="range" min={100} max={2000} step={100} value={s.transitionMs} onChange={(e) => set({ transitionMs: Number(e.target.value) })} /></Field>
       )}
+      <h3>Довгий текст</h3>
+      <Field label={s.maxLines ? `Рядків пісні на слайд, не більше: ${s.maxLines}` : 'Рядків пісні на слайд: без обмежень'}>
+        <input type="range" min={0} max={14} value={s.maxLines} onChange={(e) => set({ maxLines: Number(e.target.value) === 1 ? 2 : Number(e.target.value) })} />
+      </Field>
+      <Field label={`Знаків Біблії на слайд, не більше: ${s.maxChars}`}><input type="range" min={120} max={800} step={20} value={s.maxChars} onChange={(e) => set({ maxChars: Number(e.target.value) })} /></Field>
+      <h3>Два переклади на слайді</h3>
+      <Segmented label="Розташування перекладів" value={s.secondLayout} onChange={(secondLayout) => set({ secondLayout })} options={[['rows', 'Один під одним'], ['columns', 'Поруч']]} />
+      <h3>Титри для OBS</h3>
+      <Check label="Передавати текст в OBS на цьому комп'ютері" checked={s.obs} onChange={(obs) => set({ obs })} />
+      {s.obs && (
+        <>
+          <Field label="Порт"><input type="number" min={1024} max={65535} defaultValue={s.obsPort} onBlur={(e) => { const p = Math.floor(Number(e.target.value)); if (p >= 1024 && p <= 65535 && p !== s.obsPort) set({ obsPort: p }) }} /></Field>
+          <p className="hint">В OBS додайте джерело «Браузер» з адресою <code>http://localhost:{s.obsPort}/</code>, розмір 1920 × 1080. Фон прозорий. Додайте в кінець адреси <code>?top</code>, щоб титри були вгорі, або <code>?plain</code>, щоб прибрати підкладку.</p>
+        </>
+      )}
       <h3>Керування</h3>
       <Check label="Показувати слайд лише подвійним натисканням" checked={s.safeMode} onChange={(safeMode) => set({ safeMode })} />
       <h3>Перенесення з VisioBible</h3>
       <div className="tools"><button onClick={importFolder}><FolderInput size={16} />Вибрати теку VisioBible</button></div>
-      <p className="hint">Програма знайде в ній пісенники й переклади Біблії та скопіює їх до себе. Тека не зміниться.</p>
+      <p className="hint">Програма знайде в ній пісенники й переклади Біблії та скопіює їх до себе. Тека не зміниться. Архів .zip із даними додайте кнопкою «Імпорт» на вкладці «Пісні».</p>
       <h3>Клавіші</h3>
       <dl className="keys">
         <dt>→ або пробіл</dt><dd>наступний слайд</dd>
@@ -315,6 +330,55 @@ export function SettingsDialog({ lib, save, importFolder, onClose }: { lib: Libr
         <dt>C</dt><dd>прибрати текст</dd>
         <dt>Alt + ↑ ↓</dt><dd>перемістити вибране в плані</dd>
       </dl>
+    </Modal>
+  )
+}
+
+export function SpeechDialog({ lib, save, onClose }: { lib: Library; save: Save; onClose: () => void }) {
+  const s = lib.settings
+  const set = (p: Partial<typeof s>): void => save({ settings: { ...s, ...p } })
+  const [hasKey, setHasKey] = useState<boolean | null>(null)
+  const [key, setKey] = useState('')
+  const [note, setNote] = useState('')
+  const [devices, setDevices] = useState<MediaDeviceInfo[]>([])
+  useEffect(() => {
+    void window.svitlo.hasSpeechKey().then(setHasKey)
+    const list = (): void => void navigator.mediaDevices.enumerateDevices().then((d) => setDevices(d.filter((x) => x.kind === 'audioinput' && x.deviceId !== 'default')))
+    list()
+    navigator.mediaDevices.addEventListener('devicechange', list)
+    return () => navigator.mediaDevices.removeEventListener('devicechange', list)
+  }, [])
+  const store = async (value: string): Promise<void> => {
+    const { stored } = await window.svitlo.setSpeechKey(value)
+    setHasKey(!!value)
+    setKey('')
+    setNote(value ? (stored ? 'Ключ збережено в зашифрованому вигляді.' : 'Система не підтримує шифрування, тому ключ діятиме лише до закриття програми.') : '')
+  }
+  return (
+    <Modal title="Слухання проповіді" onClose={onClose}>
+      <h3>Коли почуто місце з Біблії</h3>
+      <Segmented label="Режим" value={s.speechMode} onChange={(speechMode) => set({ speechMode })} options={[['suggest', 'Пропонувати'], ['auto', 'Показувати одразу']]} />
+      <p className="hint">{s.speechMode === 'auto' ? 'Чітко назване місце з віршем одразу йде на екран. Цитати без адреси все одно лише пропонуються.' : 'Місце з’являється у списку, а на екран іде після вашого натискання.'}</p>
+      <Check label="Впізнавати вірші за цитатою, без назви місця" checked={s.speechQuotes} onChange={(speechQuotes) => set({ speechQuotes })} />
+      <h3>Звук</h3>
+      <Field label="Джерело (мікшер або мікрофон)">
+        <select value={s.speechDevice} onChange={(e) => set({ speechDevice: e.target.value })}>
+          <option value="">Стандартне в системі</option>
+          {devices.map((d, i) => <option key={d.deviceId || i} value={d.deviceId}>{d.label || `Джерело ${i + 1}`}</option>)}
+        </select>
+      </Field>
+      <Check label="Приглушувати шум (для мікрофона ноутбука, не для мікшера)" checked={s.speechNoise} onChange={(speechNoise) => set({ speechNoise })} />
+      <h3>Ключ Deepgram</h3>
+      {hasKey ? (
+        <div className="tools"><span>Ключ додано</span><button className="danger" onClick={() => void store('')}>Видалити ключ</button></div>
+      ) : (
+        <form className="tools" onSubmit={(e) => { e.preventDefault(); if (key.trim()) void store(key.trim()) }}>
+          <input type="password" aria-label="Ключ Deepgram" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} />
+          <button className="primary" disabled={!key.trim()}>Зберегти ключ</button>
+        </form>
+      )}
+      {note && <p className="hint">{note}</p>}
+      <p className="hint">Ключ створюють на console.deepgram.com. Поки слухання ввімкнено, звук передається до Deepgram через інтернет. Програма його не записує.</p>
     </Modal>
   )
 }

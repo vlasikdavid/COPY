@@ -19,6 +19,8 @@ mac:
   # приберіть ці два рядки й додайте нотаризацію.
   identity: '-'
   hardenedRuntime: false
+  extendInfo:
+    NSMicrophoneUsageDescription: Програма слухає проповідь, щоб знаходити місця з Біблії.
 win:
   target:
     - target: nsis

@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite'
-import { BOOKS, parseBibleFile } from '../../shared/bible'
+import { BOOKS } from '../../shared/bible'
 import { normalize } from '../../shared/text'
 import type { BibleFile } from '../../shared/types'
 import { decode, plain } from './text'
@@ -141,8 +141,4 @@ export function readMyBible(path: string, fallback: string): ParsedBible {
   } finally {
     db.close()
   }
-}
-
-export function readJsonBible(data: Uint8Array, fallback: string): ParsedBible {
-  return parseBibleFile(JSON.parse(decode(data)), fallback)
 }

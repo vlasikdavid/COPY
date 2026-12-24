@@ -1,54 +1,65 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, renameSync } from 'node:fs'
 import { copyFile, open, rename } from 'node:fs/promises'
+import { join } from 'node:path'
 import { defaultLibrary } from '../shared/defaults'
 import type { Library } from '../shared/types'
 
-const KEYS = ['songs', 'media', 'themes', 'plan', 'settings'] as const
+type Key = keyof Library
 
-function read(path: string): Library {
-  const raw = JSON.parse(readFileSync(path, 'utf8'))
-  for (const k of ['songs', 'media', 'themes', 'plan']) {
-    if (raw[k] !== undefined && !Array.isArray(raw[k])) throw new Error(`Пошкоджене поле ${k}`)
-  }
-  return {
-    ...defaultLibrary,
-    ...raw,
-    themes: raw.themes?.length ? raw.themes : defaultLibrary.themes,
-    settings: { ...defaultLibrary.settings, ...raw.settings }
-  }
+/** Пісень бувають тисячі, а змінюються вони рідко: тримаємо окремо, щоб кожен клік не переписував мегабайти. */
+const FILES: Record<string, Key[]> = {
+  'songs.json': ['songs'],
+  'library.json': ['media', 'themes', 'plan', 'decks', 'history', 'settings']
 }
 
-/** Бібліотека в одному JSON-файлі. Запис атомарний, попередня версія лишається в .bak. */
+function check(raw: any): Partial<Library> {
+  if (!raw || typeof raw !== 'object') throw new Error('Пошкоджений файл')
+  for (const [k, v] of Object.entries(raw)) {
+    if (k in defaultLibrary && (k === 'settings') === Array.isArray(v)) throw new Error(`Пошкоджене поле ${k}`)
+  }
+  return raw
+}
+
+/** Запис атомарний, попередня версія кожного файлу лишається в .bak. */
 export class Store {
   data: Library
   private queue: Promise<void> = Promise.resolve()
 
-  constructor(private path: string) {
-    this.data = this.load()
+  constructor(private dir: string) {
+    // Порядок важливий: у версії 0.1 пісні лежали в library.json.
+    const library = this.read('library.json')
+    const songs = this.read('songs.json')
+    const raw = { ...library, ...songs }
+    this.data = {
+      ...structuredClone(defaultLibrary),
+      ...raw,
+      themes: raw.themes?.length ? raw.themes : structuredClone(defaultLibrary.themes),
+      settings: { ...defaultLibrary.settings, ...raw.settings }
+    }
   }
 
-  private load(): Library {
-    for (const p of [this.path, `${this.path}.bak`]) {
+  private read(name: string): Partial<Library> {
+    const path = join(this.dir, name)
+    for (const p of [path, `${path}.bak`]) {
       if (!existsSync(p)) continue
       try {
-        return read(p)
+        return check(JSON.parse(readFileSync(p, 'utf8')))
       } catch (e) {
         console.error(`Не вдалося прочитати ${p}`, e)
         // Пошкоджений файл лишається поруч, щоб його можна було врятувати вручну.
-        if (p === this.path) void rename(p, `${p}.corrupt-${Date.now()}`).catch(() => {})
+        if (p === path) renameSync(p, `${p}.corrupt-${Date.now()}`)
       }
     }
-    return structuredClone(defaultLibrary)
+    return {}
   }
 
   save(patch: Partial<Library>): Promise<void> {
-    for (const k of KEYS) {
-      const v = patch[k]
-      if (v === undefined) continue
-      if ((k === 'settings') === Array.isArray(v)) throw new Error(`Некоректне поле ${k}`)
-      Object.assign(this.data, { [k]: v })
-    }
-    const next = this.queue.then(() => this.write())
+    check(patch)
+    const files = Object.keys(FILES).filter((f) => FILES[f].some((k) => patch[k] !== undefined))
+    for (const k of Object.keys(defaultLibrary) as Key[]) if (patch[k] !== undefined) Object.assign(this.data, { [k]: patch[k] })
+    const next = this.queue.then(async () => {
+      for (const f of files) await this.write(f)
+    })
     this.queue = next.catch(() => {})
     return next
   }
@@ -58,16 +69,18 @@ export class Store {
     return this.queue
   }
 
-  private async write(): Promise<void> {
-    const tmp = `${this.path}.tmp`
+  private async write(name: string): Promise<void> {
+    const path = join(this.dir, name)
+    const tmp = `${path}.tmp`
+    const part = Object.fromEntries(FILES[name].map((k) => [k, this.data[k]]))
     const f = await open(tmp, 'w')
     try {
-      await f.writeFile(JSON.stringify(this.data, null, 1))
+      await f.writeFile(JSON.stringify(part))
       await f.sync()
     } finally {
       await f.close()
     }
-    if (existsSync(this.path)) await copyFile(this.path, `${this.path}.bak`)
-    await rename(tmp, this.path)
+    if (existsSync(path)) await copyFile(path, `${path}.bak`)
+    await rename(tmp, path)
   }
 }

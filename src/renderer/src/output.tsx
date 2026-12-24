@@ -4,7 +4,12 @@ import type { LiveState, ResolvedTheme, Slide } from '../../shared/types'
 import { LiveView, TextView, TimerText, useNow } from './slides'
 import './slide.css'
 
-const words = (s: Slide | null): string => (!s ? '' : s.type === 'text' ? s.text : s.name)
+const words = (s: Slide | null): string => {
+  if (!s) return ''
+  if (s.type === 'media') return s.name
+  if (s.type === 'text') return s.text
+  return s.elements.flatMap((e) => (e.type === 'text' ? [e.text] : [])).join('\n')
+}
 
 const stageTheme: ResolvedTheme = {
   id: 'stage', name: '', background: { kind: 'color', color: '#000000' }, dim: 0, textColor: '#ffffff',
