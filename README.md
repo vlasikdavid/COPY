@@ -27,7 +27,7 @@
 npm install
 npm run dev        # запуск із живим оновленням
 npm test           # тести логіки
-npm run test:app   # збірка і повний сценарій у справжньому вікні (для медіа потрібен ffmpeg)
+npm run test:app   # збірка і повний сценарій у справжньому вікні
 npm run dist -- --mac
 ```
 

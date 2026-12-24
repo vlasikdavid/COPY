@@ -1,7 +1,6 @@
 // Запускає зібрану програму і проходить сценарій служіння. Linux: xvfb-run -a node e2e/app.mjs
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron } from 'playwright-core'
@@ -29,14 +28,6 @@ async function launch() {
   return { app, page }
 }
 const shot = async (page, name) => shots && page.screenshot({ path: join(shots, `${name}.png`) })
-const hasFfmpeg = (() => {
-  try {
-    execFileSync('ffmpeg', ['-version'])
-    return true
-  } catch {
-    return false
-  }
-})()
 const step = async (name, fn) => {
   await fn()
   console.log(`✓ ${name}`)
@@ -130,12 +121,11 @@ await step('Біблія: посилання, діапазон, пошук сл�
   await page.locator('.slide.in-range').getByText('For God so loved').waitFor()
 })
 
-if (!hasFfmpeg) console.log('– медіа пропущено: немає ffmpeg')
-else await step('медіа: зображення, відео, відео як фон', async () => {
+await step('медіа: зображення, відео, відео як фон', async () => {
   const png = join(dir, 'фото.png')
   const mp4 = join(dir, 'море.mp4')
-  execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'gradients=s=1280x720:c0=0x204060:c1=0xd08050', '-frames:v', '1', png])
-  execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=s=640x360:d=2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', mp4])
+  copyFileSync(new URL('fixtures/photo.png', import.meta.url), png)
+  copyFileSync(new URL('fixtures/sea.mp4', import.meta.url), mp4)
   await page.getByRole('tab', { name: 'Медіа' }).click()
   await pick(app, [png, mp4])
   await page.getByRole('button', { name: 'Додати файли' }).click()
