@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -11,6 +12,7 @@ import { parseBibleFile } from '../../shared/bible'
 import { decode } from './text'
 
 const SINGLE = '*.txt'
+class NoModules extends Error {}
 
 export interface FoundBook {
   file: string
@@ -48,7 +50,7 @@ const folderFiles = (dir: string): Files => ({
 export async function importPaths(paths: string[]): Promise<Found> {
   const out: Found = { books: [], bibles: [], failed: [] }
   const addSongs = (file: string, songs: ImportedSong[]): void => {
-    if (!songs.length) throw new Error('немає пісень із текстом')
+    if (!songs.length) throw new Error(t('app.noSongsWithText'))
     // Окремі пісні з текстових файлів показуємо одним рядком.
     const single = songs.length === 1 && !songs[0].book
     const group = single && out.books.find((b) => b.file === SINGLE)
@@ -57,7 +59,7 @@ export async function importPaths(paths: string[]): Promise<Found> {
       group.lang = detectLanguage(group.songs.map((s) => s.text).join('\n'))
     } else {
       out.books.push({
-        file: single ? SINGLE : file, name: single ? 'Окремі пісні' : (songs[0].book ?? file),
+        file: single ? SINGLE : file, name: single ? t('app.singleSongs') : (songs[0].book ?? file),
         lang: detectLanguage(songs.map((s) => s.text).join('\n')), songs
       })
     }
@@ -72,7 +74,7 @@ export async function importPaths(paths: string[]): Promise<Found> {
     try {
       await fn()
     } catch (e) {
-      out.failed.push(`${label}: ${e instanceof SyntaxError ? 'файл пошкоджено' : e instanceof Error ? e.message : e}`)
+      out.failed.push(`${label}: ${e instanceof SyntaxError ? t('app.theFileIsDamaged') : e instanceof Error ? e.message : e}`)
     }
   }
 
@@ -108,7 +110,7 @@ export async function importPaths(paths: string[]): Promise<Found> {
       } else continue
       used = true
     }
-    if (!used) throw new Error('в архіві немає модулів, які програма вміє читати')
+    if (!used) throw new NoModules(t('app.theArchiveHasNoModules'))
   }
 
   const one = async (path: string, chosen: boolean): Promise<void> => {
@@ -120,16 +122,16 @@ export async function importPaths(paths: string[]): Promise<Found> {
     else if (isMyBible(lower)) await attempt(label, () => addBible(stem(path), readMyBible(path, stem(path))))
     else if (lower.endsWith('.zip')) {
       // У теці можуть лежати й сторонні архіви: про них не звітуємо.
-      const before = out.failed.length
-      await attempt(label, () => zip(path))
-      if (!chosen) out.failed = out.failed.filter((f, i) => i < before || !f.includes('в архіві немає модулів'))
+      await attempt(label, () => zip(path).catch((e) => {
+        if (chosen || !(e instanceof NoModules)) throw e
+      }))
     } else if (chosen && lower.endsWith('.txt')) {
       await attempt(label, () => addSongs(label, readTxt(decode(readFileSync(path)), stem(path))))
     } else if (chosen && lower.endsWith('.json')) {
       await attempt(label, () => {
-        if (!json(readFileSync(path), stem(path))) throw new Error('це не пісенник і не переклад Біблії')
+        if (!json(readFileSync(path), stem(path))) throw new Error(t('app.thisIsNeitherASongbook'))
       })
-    } else if (chosen) out.failed.push(`${label}: непідтримуваний формат`)
+    } else if (chosen) out.failed.push(t('app.unsupportedFormat', { p0: label }))
   }
 
   for (const p of paths) {
@@ -139,7 +141,7 @@ export async function importPaths(paths: string[]): Promise<Found> {
       // .vbi супроводжує .vbm. Сам по собі пісень не дає, але мовчати про нього не можна.
       const have = new Set(files.map((f) => f.toLowerCase()))
       for (const f of files) {
-        if (/\.vbi$/i.test(f) && !have.has(f.toLowerCase().replace(/vbi$/, 'vbm'))) out.failed.push(`${basename(f)}: поруч немає файлу .vbm з піснями`)
+        if (/\.vbi$/i.test(f) && !have.has(f.toLowerCase().replace(/vbi$/, 'vbm'))) out.failed.push(t('app.thereIsNoVbmFile', { p0: basename(f) }))
       }
     }
     else await one(p, true)

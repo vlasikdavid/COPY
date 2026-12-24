@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import { BrowserWindow, powerSaveBlocker, screen } from 'electron'
 import type { DisplayInfo, OutputRole, OutputsState, SavedOutput } from '../shared/types'
 
@@ -37,7 +38,7 @@ export class Outputs {
     const op = this.operatorDisplay()
     const displays: DisplayInfo[] = screen.getAllDisplays().map((d, i) => ({
       id: d.id,
-      label: d.label || `Екран ${i + 1}`,
+      label: d.label || t('outputs.screen', { p0: i + 1 }),
       width: d.size.width,
       height: d.size.height,
       operator: d.id === op,
@@ -75,7 +76,7 @@ export class Outputs {
       this.preview.close()
       return
     }
-    const win = this.create({ width: 960, height: 540, title: 'Світло: вивід' })
+    const win = this.create({ width: 960, height: 540, title: t('outputs.output') })
     win.setAspectRatio(16 / 9)
     this.preview = win
     win.on('closed', () => {

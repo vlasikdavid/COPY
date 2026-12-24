@@ -1,9 +1,10 @@
+import { getLang, t } from '../../shared/i18n'
 import { Copy, FolderInput, Monitor, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { parseSong } from '../../shared/text'
 import { pauseTimer, resetTimer, startTimer } from '../../shared/timer'
 import type { Alert, Background, BibleStats, ImportResult, ImportScan, Library, License, LiveState, OutputRole, OutputsState, PlanItem, Song, Theme, Timer, TranslationInfo, Transition } from '../../shared/types'
-import { resolveTheme } from './deck'
+import { resolveTheme, themeName } from './deck'
 import { Thumb, TimerText } from './slides'
 import { Check, Empty, Field, Modal, Segmented } from './ui'
 
@@ -21,35 +22,35 @@ export function SongDialog({ song, lib, onSave, onDelete, onClose }: {
   const set = (p: Partial<Song>): void => setDraft((d) => ({ ...d, ...p }))
   const ready = draft.title.trim() !== '' && parseSong(draft.text).length > 0
   const dirty = JSON.stringify(draft) !== JSON.stringify(song) && (!!song || !!draft.title || !!draft.text)
-  const close = async (): Promise<void> => { if (!dirty || (await window.svitlo.confirm('Закрити без збереження?', 'Закрити'))) onClose() }
+  const close = async (): Promise<void> => { if (!dirty || (await window.svitlo.confirm(t('dialogs.closeWithoutSaving'), t('main.close')))) onClose() }
   return (
     <Modal
       wide
-      title={song ? 'Редагувати пісню' : 'Нова пісня'}
+      title={song ? t('dialogs.editSong') : t('library.newSong')}
       onClose={close}
       footer={
         <>
-          {song && <button className="danger" onClick={async () => (await window.svitlo.confirm(`Видалити пісню «${song.title}»?`, 'Видалити')) && onDelete(song)}>Видалити</button>}
-          <button className="end" onClick={close}>Скасувати</button>
-          <button className="primary" disabled={!ready} onClick={() => onSave({ ...draft, title: draft.title.trim() })}>Зберегти</button>
+          {song && <button className="danger" onClick={async () => (await window.svitlo.confirm(t('dialogs.deleteTheSong', { p0: song.title }), t('main.delete'))) && onDelete(song)}>{t('main.delete')}</button>}
+          <button className="end" onClick={close}>{t('dialogs.cancel')}</button>
+          <button className="primary" disabled={!ready} onClick={() => onSave({ ...draft, title: draft.title.trim() })}>{t('dialogs.save')}</button>
         </>
       }
     >
       <div className="columns">
-        <Field label="Назва"><input autoFocus value={draft.title} onChange={(e) => set({ title: e.target.value })} /></Field>
-        <Field label="Номер"><input value={draft.number ?? ''} onChange={(e) => set({ number: e.target.value.trim() || undefined })} /></Field>
-        <Field label="Автор"><input value={draft.author} onChange={(e) => set({ author: e.target.value })} /></Field>
-        <Field label="Тема">
+        <Field label={t('dialogs.title')}><input autoFocus value={draft.title} onChange={(e) => set({ title: e.target.value })} /></Field>
+        <Field label={t('dialogs.number')}><input value={draft.number ?? ''} onChange={(e) => set({ number: e.target.value.trim() || undefined })} /></Field>
+        <Field label={t('dialogs.author')}><input value={draft.author} onChange={(e) => set({ author: e.target.value })} /></Field>
+        <Field label={t('dialogs.theme')}>
           <select value={draft.themeId ?? ''} onChange={(e) => set({ themeId: e.target.value || null })}>
-            <option value="">Стандартна для пісень</option>
-            {lib.themes.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            <option value="">{t('dialogs.defaultForSongs')}</option>
+            {lib.themes.map((t) => <option key={t.id} value={t.id}>{themeName(t)}</option>)}
           </select>
         </Field>
       </div>
-      <Field label="Текст">
-        <textarea rows={16} value={draft.text} placeholder={'[Куплет 1]\nПерший рядок\nДругий рядок\n\n[Приспів]\nРядок приспіву'} onChange={(e) => set({ text: e.target.value })} />
+      <Field label={t('library.text')}>
+        <textarea rows={16} value={draft.text} placeholder={t('dialogs.verse1FirstLineSecond')} onChange={(e) => set({ text: e.target.value })} />
       </Field>
-      <p className="hint">Порожній рядок починає новий слайд. Назву частини пишіть у квадратних дужках. Слайдів: {parseSong(draft.text).length}</p>
+      <p className="hint">{t('dialogs.anEmptyLineStartsA', { p0: parseSong(draft.text).length })}</p>
     </Modal>
   )
 }
@@ -63,29 +64,29 @@ export function TextDialog({ item, onSave, onClose }: {
   const [text, setText] = useState(item?.text ?? '')
   return (
     <Modal
-      title={item ? 'Редагувати текст' : 'Текст у плані'}
+      title={item ? t('dialogs.editText') : t('dialogs.textInThePlan')}
       onClose={onClose}
       footer={
         <>
-          <button className="end" onClick={onClose}>Скасувати</button>
+          <button className="end" onClick={onClose}>{t('dialogs.cancel')}</button>
           <button
             className="primary"
             disabled={!text.trim()}
             onClick={() => onSave({ id: item?.id ?? crypto.randomUUID(), kind: 'text', title: title.trim() || text.trim().split('\n')[0], text })}
           >
-            Зберегти
+            {t('dialogs.save')}
           </button>
         </>
       }
     >
-      <Field label="Назва для плану"><input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} /></Field>
-      <Field label="Текст на екрані"><textarea rows={8} value={text} onChange={(e) => setText(e.target.value)} /></Field>
-      <p className="hint">Порожній рядок починає новий слайд.</p>
+      <Field label={t('dialogs.nameInThePlan')}><input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} /></Field>
+      <Field label={t('dialogs.textOnScreen')}><textarea rows={8} value={text} onChange={(e) => setText(e.target.value)} /></Field>
+      <p className="hint">{t('dialogs.anEmptyLineStartsA2')}</p>
     </Modal>
   )
 }
 
-const SAMPLE = 'Боже великий, єдиний,\nНам Україну храни'
+const sample = (): string => t('dialogs.amazingGraceHowSweetThe')
 
 export function ThemesDialog({ lib, save, onClose }: { lib: Library; save: Save; onClose: () => void }) {
   const [id, setId] = useState(lib.settings.songThemeId)
@@ -105,7 +106,7 @@ export function ThemesDialog({ lib, save, onClose }: { lib: Library; save: Save;
   }
   const inUse = theme.id === lib.settings.idleThemeId || theme.id === lib.settings.songThemeId || theme.id === lib.settings.bibleThemeId
   return (
-    <Modal wide title="Теми" onClose={onClose}>
+    <Modal wide title={t('main.themes')} onClose={onClose}>
       <div className="themes">
         <div>
           <ul className="theme-list">
@@ -113,67 +114,67 @@ export function ThemesDialog({ lib, save, onClose }: { lib: Library; save: Save;
               <li key={t.id}>
                 <button aria-pressed={t.id === theme.id} onClick={() => setId(t.id)}>
                   <span className="thumb"><Thumb slide={{ type: 'text', text: 'Аа', footer: '', theme: resolveTheme({ ...t, fill: false, size: 34, align: 'center', position: 'center' }, lib.media) }} /></span>
-                  {t.name}
+                  {themeName(t)}
                 </button>
               </li>
             ))}
           </ul>
-          <button onClick={() => add(theme, 'Нова тема')}><Plus size={16} />Нова тема</button>
+          <button onClick={() => add(theme, t('dialogs.newTheme'))}><Plus size={16} />{t('dialogs.newTheme')}</button>
         </div>
         <div className="theme-form">
-          <div className="thumb big"><Thumb slide={{ type: 'text', text: SAMPLE, footer: '', theme: resolveTheme(theme, lib.media) }} /></div>
+          <div className="thumb big"><Thumb slide={{ type: 'text', text: sample(), footer: '', theme: resolveTheme(theme, lib.media) }} /></div>
           <div className="columns">
-            <Field label="Назва"><input value={theme.name} onChange={(e) => set({ name: e.target.value })} /></Field>
-            <Check label="Текст на весь слайд" checked={theme.fill ?? true} onChange={(fill) => set({ fill })} />
+            <Field label={t('dialogs.title')}><input value={themeName(theme)} onChange={(e) => set({ name: e.target.value })} /></Field>
+            <Check label={t('dialogs.textFillsTheSlide')} checked={theme.fill ?? true} onChange={(fill) => set({ fill })} />
           </div>
           {!(theme.fill ?? true) && (
-            <Field label={`Розмір тексту: ${theme.size}%`}><input type="range" min={4} max={24} step={0.5} value={theme.size} onChange={(e) => set({ size: Number(e.target.value) })} /></Field>
+            <Field label={t('dialogs.textSize', { p0: theme.size })}><input type="range" min={4} max={24} step={0.5} value={theme.size} onChange={(e) => set({ size: Number(e.target.value) })} /></Field>
           )}
           <div className="columns">
-            <Segmented label="Фон" value={bg.kind} onChange={setKind} options={[['color', 'Колір'], ['gradient', 'Градієнт'], ['media', 'Файл']]} />
-            {bg.kind === 'color' && <input type="color" aria-label="Колір фону" value={bg.color} onChange={(e) => set({ background: { ...bg, color: e.target.value } })} />}
+            <Segmented label={t('dialogs.background')} value={bg.kind} onChange={setKind} options={[['color', t('dialogs.colour')], ['gradient', t('dialogs.gradient')], ['media', t('dialogs.file')]]} />
+            {bg.kind === 'color' && <input type="color" aria-label={t('dialogs.backgroundColour')} value={bg.color} onChange={(e) => set({ background: { ...bg, color: e.target.value } })} />}
             {bg.kind === 'gradient' && (
               <span className="pair">
-                <input type="color" aria-label="Початок градієнта" value={bg.from} onChange={(e) => set({ background: { ...bg, from: e.target.value } })} />
-                <input type="color" aria-label="Кінець градієнта" value={bg.to} onChange={(e) => set({ background: { ...bg, to: e.target.value } })} />
+                <input type="color" aria-label={t('dialogs.gradientStart')} value={bg.from} onChange={(e) => set({ background: { ...bg, from: e.target.value } })} />
+                <input type="color" aria-label={t('dialogs.gradientEnd')} value={bg.to} onChange={(e) => set({ background: { ...bg, to: e.target.value } })} />
               </span>
             )}
             {bg.kind === 'media' && (
-              <select aria-label="Файл фону" value={bg.mediaId} onChange={(e) => set({ background: { kind: 'media', mediaId: e.target.value } })}>
+              <select aria-label={t('dialogs.backgroundFile')} value={bg.mediaId} onChange={(e) => set({ background: { kind: 'media', mediaId: e.target.value } })}>
                 {lib.media.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
               </select>
             )}
           </div>
-          {lib.media.length === 0 && <p className="hint">Щоб поставити фоном зображення чи відео, спершу додайте файл на вкладці «Медіа».</p>}
-          <Field label={`Затемнення фону: ${Math.round(theme.dim * 100)}%`}><input type="range" min={0} max={0.9} step={0.05} value={theme.dim} onChange={(e) => set({ dim: Number(e.target.value) })} /></Field>
+          {lib.media.length === 0 && <p className="hint">{t('dialogs.toUseAnImageOr')}</p>}
+          <Field label={t('dialogs.darkenBackground', { p0: Math.round(theme.dim * 100) })}><input type="range" min={0} max={0.9} step={0.05} value={theme.dim} onChange={(e) => set({ dim: Number(e.target.value) })} /></Field>
           <div className="columns">
-            <Segmented label="Шрифт" value={theme.font} onChange={(font) => set({ font })} options={[['sans', 'Без засічок'], ['serif', 'Із засічками']]} />
-            <Field label="Колір тексту"><input type="color" value={theme.textColor} onChange={(e) => set({ textColor: e.target.value })} /></Field>
+            <Segmented label={t('dialogs.font')} value={theme.font} onChange={(font) => set({ font })} options={[['sans', t('dialogs.sansSerif')], ['serif', t('dialogs.serif')]]} />
+            <Field label={t('dialogs.textColour')}><input type="color" value={theme.textColor} onChange={(e) => set({ textColor: e.target.value })} /></Field>
           </div>
           <div className="columns">
-            <Segmented label="Вирівнювання" value={theme.align} onChange={(align) => set({ align })} options={[['left', 'Ліворуч'], ['center', 'По центру']]} />
-            <Segmented label="Положення" value={theme.position} onChange={(position) => set({ position })} options={[['top', 'Угорі'], ['center', 'Посередині'], ['bottom', 'Унизу']]} />
+            <Segmented label={t('dialogs.alignment')} value={theme.align} onChange={(align) => set({ align })} options={[['left', t('dialogs.left')], ['center', t('dialogs.centre')]]} />
+            <Segmented label={t('dialogs.position')} value={theme.position} onChange={(position) => set({ position })} options={[['top', t('dialogs.top')], ['center', t('dialogs.middle')], ['bottom', t('dialogs.bottom')]]} />
           </div>
           <div className="columns">
-            <Check label="Жирний" checked={theme.bold} onChange={(bold) => set({ bold })} />
-            <Check label="Великі літери" checked={theme.uppercase} onChange={(uppercase) => set({ uppercase })} />
+            <Check label={t('dialogs.bold')} checked={theme.bold} onChange={(bold) => set({ bold })} />
+            <Check label={t('dialogs.capitalLetters')} checked={theme.uppercase} onChange={(uppercase) => set({ uppercase })} />
           </div>
           <div className="tools">
-            <button disabled={theme.id === lib.settings.songThemeId} onClick={() => save({ settings: { ...lib.settings, songThemeId: theme.id } })}>{theme.id === lib.settings.songThemeId ? 'Стандартна для пісень' : 'Зробити для пісень'}</button>
-            <button disabled={theme.id === lib.settings.bibleThemeId} onClick={() => save({ settings: { ...lib.settings, bibleThemeId: theme.id } })}>{theme.id === lib.settings.bibleThemeId ? 'Стандартна для Біблії' : 'Зробити для Біблії'}</button>
-            <button aria-pressed={theme.id === lib.settings.idleThemeId} title="Фон, який видно, коли тексту на екрані немає" onClick={() => save({ settings: { ...lib.settings, idleThemeId: theme.id === lib.settings.idleThemeId ? null : theme.id } })}>{theme.id === lib.settings.idleThemeId ? 'Прибрати фон очікування' : 'Зробити фоном очікування'}</button>
-            <button className="icon end" aria-label="Зробити копію" title="Зробити копію" onClick={() => add(theme, `${theme.name}, копія`)}><Copy size={16} /></button>
+            <button disabled={theme.id === lib.settings.songThemeId} onClick={() => save({ settings: { ...lib.settings, songThemeId: theme.id } })}>{theme.id === lib.settings.songThemeId ? t('dialogs.defaultForSongs') : t('dialogs.useForSongs')}</button>
+            <button disabled={theme.id === lib.settings.bibleThemeId} onClick={() => save({ settings: { ...lib.settings, bibleThemeId: theme.id } })}>{theme.id === lib.settings.bibleThemeId ? t('dialogs.defaultForBible') : t('dialogs.useForBible')}</button>
+            <button aria-pressed={theme.id === lib.settings.idleThemeId} title={t('dialogs.theBackgroundShownWhenThere')} onClick={() => save({ settings: { ...lib.settings, idleThemeId: theme.id === lib.settings.idleThemeId ? null : theme.id } })}>{theme.id === lib.settings.idleThemeId ? t('dialogs.stopUsingAsIdleBackground') : t('dialogs.useAsIdleBackground')}</button>
+            <button className="icon end" aria-label={t('dialogs.duplicate')} title={t('dialogs.duplicate')} onClick={() => add(theme, t('dialogs.copy', { p0: themeName(theme) }))}><Copy size={16} /></button>
             <button
               className="icon"
-              aria-label="Видалити тему"
-              title={inUse ? 'Стандартну тему не можна видалити' : 'Видалити тему'}
+              aria-label={t('dialogs.deleteTheme')}
+              title={inUse ? t('dialogs.aDefaultThemeCannotBe') : t('dialogs.deleteTheme')}
               disabled={inUse}
-              onClick={async () => (await window.svitlo.confirm(`Видалити тему «${theme.name}»?`, 'Видалити')) && save({ themes: lib.themes.filter((t) => t.id !== theme.id) })}
+              onClick={async () => (await window.svitlo.confirm(t('dialogs.deleteTheTheme', { p0: themeName(theme) }), t('main.delete'))) && save({ themes: lib.themes.filter((t) => t.id !== theme.id) })}
             >
               <Trash2 size={16} />
             </button>
           </div>
-          <p className="hint">Слайд, який уже на екрані, зміниться після повторного показу.</p>
+          <p className="hint">{t('dialogs.aSlideThatIsAlready')}</p>
         </div>
       </div>
     </Modal>
@@ -187,28 +188,28 @@ export function TimerDialog({ timer, updateLive, onClose }: { timer: Timer; upda
   const seconds = Math.round((timer.durationMs % 60_000) / 1000)
   const num = (v: string, max: number): number => Math.min(max, Math.max(0, Math.floor(Number(v) || 0)))
   return (
-    <Modal title="Таймер" onClose={onClose}>
+    <Modal title={t('main.timer')} onClose={onClose}>
       <Segmented
-        label="Вид таймера"
+        label={t('dialogs.timerType')}
         value={timer.kind}
         onChange={(kind) => update({ ...resetTimer(timer), kind })}
-        options={[['countdown', 'Зворотний відлік'], ['until', 'До часу'], ['elapsed', 'Секундомір']]}
+        options={[['countdown', t('dialogs.countdown')], ['until', t('dialogs.untilATime')], ['elapsed', t('dialogs.stopwatch')]]}
       />
       <div className="timer-value"><TimerText timer={timer} /></div>
       {timer.kind === 'countdown' && (
         <div className="columns">
-          <Field label="Хвилини"><input type="number" min={0} max={600} disabled={timer.running} value={minutes} onChange={(e) => set({ durationMs: (num(e.target.value, 600) * 60 + seconds) * 1000, accumulatedMs: 0 })} /></Field>
-          <Field label="Секунди"><input type="number" min={0} max={59} disabled={timer.running} value={seconds} onChange={(e) => set({ durationMs: (minutes * 60 + num(e.target.value, 59)) * 1000, accumulatedMs: 0 })} /></Field>
+          <Field label={t('dialogs.minutes')}><input type="number" min={0} max={600} disabled={timer.running} value={minutes} onChange={(e) => set({ durationMs: (num(e.target.value, 600) * 60 + seconds) * 1000, accumulatedMs: 0 })} /></Field>
+          <Field label={t('dialogs.seconds')}><input type="number" min={0} max={59} disabled={timer.running} value={seconds} onChange={(e) => set({ durationMs: (minutes * 60 + num(e.target.value, 59)) * 1000, accumulatedMs: 0 })} /></Field>
         </div>
       )}
-      {timer.kind === 'until' && <Field label="Час"><input type="time" disabled={timer.running} value={timer.until} onChange={(e) => e.target.value && set({ until: e.target.value })} /></Field>}
-      {timer.kind !== 'elapsed' && <Check label="Рахувати далі, коли час вийде" checked={timer.overrun} onChange={(overrun) => set({ overrun })} />}
-      <Check label="Показувати залі" checked={timer.onScreen} onChange={(onScreen) => set({ onScreen })} />
+      {timer.kind === 'until' && <Field label={t('dialogs.time')}><input type="time" disabled={timer.running} value={timer.until} onChange={(e) => e.target.value && set({ until: e.target.value })} /></Field>}
+      {timer.kind !== 'elapsed' && <Check label={t('dialogs.keepCountingAfterTimeRuns')} checked={timer.overrun} onChange={(overrun) => set({ overrun })} />}
+      <Check label={t('dialogs.showToTheHall')} checked={timer.onScreen} onChange={(onScreen) => set({ onScreen })} />
       <div className="tools">
-        <button className="primary" onClick={() => update(timer.running ? pauseTimer(timer, Date.now()) : startTimer(timer, Date.now()))}>{timer.running ? 'Пауза' : 'Почати'}</button>
-        <button onClick={() => update(resetTimer(timer))}>Скинути</button>
+        <button className="primary" onClick={() => update(timer.running ? pauseTimer(timer, Date.now()) : startTimer(timer, Date.now()))}>{timer.running ? t('dialogs.pause') : t('dialogs.start')}</button>
+        <button onClick={() => update(resetTimer(timer))}>{t('dialogs.reset')}</button>
       </div>
-      <p className="hint">Коли на екрані є текст, таймер показується в кутку. На порожньому екрані він великий.</p>
+      <p className="hint">{t('dialogs.whenThereIsTextOn')}</p>
     </Modal>
   )
 }
@@ -220,34 +221,34 @@ export function AlertDialog({ live, updateLive, onClose }: { live: LiveState; up
   const set = (p: Partial<Alert>): void => setDraft((d) => ({ ...d, ...p }))
   return (
     <Modal
-      title="Повідомлення поверх екрана"
+      title={t('dialogs.messageOverTheScreen')}
       onClose={onClose}
       footer={
         <>
-          {live.alert && <button className="danger" onClick={() => updateLive({ alert: null })}>Прибрати з екрана</button>}
-          <button className="primary end" disabled={!draft.text.trim()} onClick={() => { updateLive({ alert: { ...draft, text: draft.text.trim() } }); onClose() }}>Показати</button>
+          {live.alert && <button className="danger" onClick={() => updateLive({ alert: null })}>{t('dialogs.removeFromScreen')}</button>}
+          <button className="primary end" disabled={!draft.text.trim()} onClick={() => { updateLive({ alert: { ...draft, text: draft.text.trim() } }); onClose() }}>{t('dialogs.show')}</button>
         </>
       }
     >
-      <Field label="Повідомлення"><textarea autoFocus rows={3} value={draft.text} onChange={(e) => set({ text: e.target.value })} /></Field>
+      <Field label={t('main.message')}><textarea autoFocus rows={3} value={draft.text} onChange={(e) => set({ text: e.target.value })} /></Field>
       <div className="columns">
-        <Segmented label="Вигляд" value={draft.style} onChange={(style) => set({ style, scroll: style === 'bar' && draft.scroll })} options={[['bar', 'Смуга'], ['card', 'Картка']]} />
-        <Segmented label="Положення" value={draft.position} onChange={(position) => set({ position })} options={[['top', 'Угорі'], ['middle', 'Посередині'], ['bottom', 'Унизу']]} />
+        <Segmented label={t('dialogs.style')} value={draft.style} onChange={(style) => set({ style, scroll: style === 'bar' && draft.scroll })} options={[['bar', t('dialogs.bar')], ['card', t('dialogs.card')]]} />
+        <Segmented label={t('dialogs.position')} value={draft.position} onChange={(position) => set({ position })} options={[['top', t('dialogs.top')], ['middle', t('dialogs.middle')], ['bottom', t('dialogs.bottom')]]} />
       </div>
       <div className="columns">
-        <Field label="Колір тексту"><input type="color" value={draft.textColor} onChange={(e) => set({ textColor: e.target.value })} /></Field>
-        <Field label="Колір фону"><input type="color" value={draft.background} onChange={(e) => set({ background: e.target.value })} /></Field>
-        <Field label="Прибрати через">
+        <Field label={t('dialogs.textColour')}><input type="color" value={draft.textColor} onChange={(e) => set({ textColor: e.target.value })} /></Field>
+        <Field label={t('dialogs.backgroundColour')}><input type="color" value={draft.background} onChange={(e) => set({ background: e.target.value })} /></Field>
+        <Field label={t('dialogs.removeAfter')}>
           <select value={draft.seconds} onChange={(e) => set({ seconds: Number(e.target.value) })}>
-            <option value={0}>Вручну</option>
-            <option value={10}>10 секунд</option>
-            <option value={30}>30 секунд</option>
-            <option value={60}>1 хвилину</option>
-            <option value={300}>5 хвилин</option>
+            <option value={0}>{t('dialogs.manually')}</option>
+            <option value={10}>{t('dialogs.10Seconds')}</option>
+            <option value={30}>{t('dialogs.30Seconds')}</option>
+            <option value={60}>{t('dialogs.1Minute')}</option>
+            <option value={300}>{t('dialogs.5Minutes')}</option>
           </select>
         </Field>
       </div>
-      {draft.style === 'bar' && <Check label="Рухомий рядок" checked={draft.scroll} onChange={(scroll) => set({ scroll })} />}
+      {draft.style === 'bar' && <Check label={t('dialogs.scrollingText')} checked={draft.scroll} onChange={(scroll) => set({ scroll })} />}
     </Modal>
   )
 }
@@ -255,14 +256,14 @@ export function AlertDialog({ live, updateLive, onClose }: { live: LiveState; up
 export function OutputsDialog({ outputs, onClose }: { outputs: OutputsState; onClose: () => void }) {
   const others = outputs.displays.filter((d) => !d.operator)
   return (
-    <Modal title="Екрани" onClose={onClose}>
+    <Modal title={t('main.screens')} onClose={onClose}>
       {others.length === 0 && (
-        <Empty title="Другий екран не під'єднано">
+        <Empty title={t('dialogs.noSecondScreenConnected')}>
           <p>
-            Під'єднайте проєктор або телевізор і вимкніть дублювання екрана.{' '}
+            {t('dialogs.connectAProjectorOrTv')}{' '}
             {navigator.userAgent.includes('Windows')
-              ? 'Натисніть Win + P і виберіть «Розширити».'
-              : '«Системні параметри», «Дисплеї», «Використовувати як: розширений дисплей».'}
+              ? t('dialogs.pressWinPAndChoose')
+              : t('dialogs.systemSettingsDisplaysUseAs')}
           </p>
         </Empty>
       )}
@@ -272,23 +273,23 @@ export function OutputsDialog({ outputs, onClose }: { outputs: OutputsState; onC
             <Monitor size={22} />
             <div><b>{d.label}</b><small>{d.width} × {d.height}</small></div>
             {d.operator ? (
-              <span className="muted">Тут пульт</span>
+              <span className="muted">{t('dialogs.operatorHere')}</span>
             ) : (
               <select
-                aria-label={`Що показувати на екрані ${d.label}`}
+                aria-label={t('dialogs.whatToShowOn', { p0: d.label })}
                 value={d.role ?? ''}
                 onChange={(e) => void window.svitlo.setOutput(d.id, (e.target.value || null) as OutputRole | null)}
               >
-                <option value="">Вимкнено</option>
-                <option value="main">Зала</option>
-                <option value="stage">Сцена (текст для ведучих)</option>
+                <option value="">{t('dialogs.off')}</option>
+                <option value="main">{t('dialogs.hall')}</option>
+                <option value="stage">{t('dialogs.stageTextForPresenters')}</option>
               </select>
             )}
           </li>
         ))}
       </ul>
-      <button onClick={() => void window.svitlo.toggleOutputWindow()}>{outputs.windowOpen ? 'Закрити вікно виводу' : 'Відкрити вивід у вікні'}</button>
-      <p className="hint">Вивід у вікні зручний для перевірки без проєктора або для захоплення в OBS. Вибрані екрани вмикаються самі під час наступного запуску.</p>
+      <button onClick={() => void window.svitlo.toggleOutputWindow()}>{outputs.windowOpen ? t('dialogs.closeTheOutputWindow') : t('dialogs.openOutputInAWindow')}</button>
+      <p className="hint">{t('dialogs.theOutputWindowIsHandy')}</p>
     </Modal>
   )
 }
@@ -296,42 +297,64 @@ export function OutputsDialog({ outputs, onClose }: { outputs: OutputsState; onC
 export function SettingsDialog({ lib, save, importFolder, onClose }: { lib: Library; save: Save; importFolder: () => void; onClose: () => void }) {
   const s = lib.settings
   const set = (p: Partial<typeof s>): void => save({ settings: { ...s, ...p } })
+  const [tab, setTab] = useState<'general' | 'screen' | 'connections' | 'keys'>('general')
   return (
-    <Modal title="Налаштування" onClose={onClose}>
-      <h3>Перехід між слайдами</h3>
-      <Segmented<Transition> label="Перехід" value={s.transition} onChange={(transition) => set({ transition })} options={[['cut', 'Миттєвий'], ['fade', 'Розчинення'], ['slide', 'Зсув'], ['zoom', 'Наближення']]} />
-      {s.transition !== 'cut' && (
-        <Field label={`Тривалість: ${(s.transitionMs / 1000).toFixed(1)} с`}><input type="range" min={100} max={2000} step={100} value={s.transitionMs} onChange={(e) => set({ transitionMs: Number(e.target.value) })} /></Field>
-      )}
-      <h3>Довгий текст</h3>
-      <Field label={s.maxLines ? `Рядків пісні на слайд, не більше: ${s.maxLines}` : 'Рядків пісні на слайд: без обмежень'}>
-        <input type="range" min={0} max={14} value={s.maxLines} onChange={(e) => set({ maxLines: Number(e.target.value) === 1 ? 2 : Number(e.target.value) })} />
-      </Field>
-      <Field label={`Знаків Біблії на слайд, не більше: ${s.maxChars}`}><input type="range" min={120} max={800} step={20} value={s.maxChars} onChange={(e) => set({ maxChars: Number(e.target.value) })} /></Field>
-      <h3>Два переклади на слайді</h3>
-      <Segmented label="Розташування перекладів" value={s.secondLayout} onChange={(secondLayout) => set({ secondLayout })} options={[['rows', 'Один під одним'], ['columns', 'Поруч']]} />
-      <h3>Титри для OBS</h3>
-      <Check label="Передавати текст в OBS на цьому комп'ютері" checked={s.obs} onChange={(obs) => set({ obs })} />
-      {s.obs && (
+    <Modal title={t('main.settings')} onClose={onClose}>
+      <Segmented
+        label={t('main.settings')}
+        value={tab}
+        onChange={setTab}
+        options={[['general', t('dialogs.tabGeneral')], ['screen', t('dialogs.tabScreen')], ['connections', t('dialogs.tabConnections')], ['keys', t('dialogs.tabKeys')]]}
+      />
+      {tab === 'general' && (
         <>
-          <Field label="Порт"><input type="number" min={1024} max={65535} defaultValue={s.obsPort} onBlur={(e) => { const p = Math.floor(Number(e.target.value)); if (p >= 1024 && p <= 65535 && p !== s.obsPort) set({ obsPort: p }) }} /></Field>
-          <p className="hint">В OBS додайте джерело «Браузер» з адресою <code>http://localhost:{s.obsPort}/</code>, розмір 1920 × 1080. Фон прозорий. Додайте в кінець адреси <code>?top</code>, щоб титри були вгорі, або <code>?plain</code>, щоб прибрати підкладку.</p>
+          <h3>{t('dialogs.language')}</h3>
+          <Segmented label={t('dialogs.language')} value={s.lang} onChange={(lang) => set({ lang })} options={[['uk', 'Українська'], ['en', 'English']]} />
+          <h3>{t('dialogs.control')}</h3>
+          <Check label={t('dialogs.showASlideOnlyOn')} checked={s.safeMode} onChange={(safeMode) => set({ safeMode })} />
         </>
       )}
-      <h3>Керування</h3>
-      <Check label="Показувати слайд лише подвійним натисканням" checked={s.safeMode} onChange={(safeMode) => set({ safeMode })} />
-      <h3>Перенесення з VisioBible</h3>
-      <div className="tools"><button onClick={importFolder}><FolderInput size={16} />Вибрати теку VisioBible</button></div>
-      <p className="hint">Програма знайде в ній пісенники й переклади Біблії та скопіює їх до себе. Тека не зміниться. Архів .zip із даними додайте кнопкою «Імпорт» на вкладці «Пісні».</p>
-      <h3>Клавіші</h3>
-      <dl className="keys">
-        <dt>→ або пробіл</dt><dd>наступний слайд</dd>
-        <dt>←</dt><dd>попередній слайд</dd>
-        <dt>B</dt><dd>чорний екран</dd>
-        <dt>C або F2</dt><dd>прибрати текст, фон лишається</dd>
-        <dt>Ctrl/⌘ + Shift + B</dt><dd>погасити всі екрани</dd>
-        <dt>Alt + ↑ ↓</dt><dd>перемістити вибране в плані</dd>
-      </dl>
+      {tab === 'screen' && (
+        <>
+          <h3>{t('dialogs.slideTransition')}</h3>
+          <Segmented<Transition> label={t('dialogs.transition')} value={s.transition} onChange={(transition) => set({ transition })} options={[['cut', t('dialogs.instant')], ['fade', t('dialogs.dissolve')], ['slide', t('dialogs.slide')], ['zoom', t('dialogs.zoom')]]} />
+          {s.transition !== 'cut' && (
+            <Field label={t('dialogs.durationS', { p0: (s.transitionMs / 1000).toFixed(1) })}><input type="range" min={100} max={2000} step={100} value={s.transitionMs} onChange={(e) => set({ transitionMs: Number(e.target.value) })} /></Field>
+          )}
+          <h3>{t('dialogs.longText')}</h3>
+          <Field label={s.maxLines ? t('dialogs.songLinesPerSlideAt', { p0: s.maxLines }) : t('dialogs.songLinesPerSlideNo')}>
+            <input type="range" min={0} max={14} value={s.maxLines} onChange={(e) => set({ maxLines: Number(e.target.value) === 1 ? 2 : Number(e.target.value) })} />
+          </Field>
+          <Field label={t('dialogs.bibleCharactersPerSlideAt', { p0: s.maxChars })}><input type="range" min={120} max={800} step={20} value={s.maxChars} onChange={(e) => set({ maxChars: Number(e.target.value) })} /></Field>
+          <h3>{t('dialogs.twoTranslationsOnASlide')}</h3>
+          <Segmented label={t('dialogs.translationLayout')} value={s.secondLayout} onChange={(secondLayout) => set({ secondLayout })} options={[['rows', t('dialogs.oneAboveTheOther')], ['columns', t('dialogs.sideBySide')]]} />
+        </>
+      )}
+      {tab === 'connections' && (
+        <>
+          <h3>{t('dialogs.movingFromVisiobible')}</h3>
+          <div className="tools"><button onClick={importFolder}><FolderInput size={16} />{t('dialogs.chooseTheVisiobibleFolder')}</button></div>
+          <p className="hint">{t('dialogs.theAppFindsSongbooksAnd')}</p>
+          <h3>{t('dialogs.obsCaptions')}</h3>
+          <Check label={t('dialogs.sendTextToObsOn')} checked={s.obs} onChange={(obs) => set({ obs })} />
+          {s.obs && (
+            <>
+              <Field label={t('dialogs.port')}><input type="number" min={1024} max={65535} defaultValue={s.obsPort} onBlur={(e) => { const p = Math.floor(Number(e.target.value)); if (p >= 1024 && p <= 65535 && p !== s.obsPort) set({ obsPort: p }) }} /></Field>
+              <p className="hint">{t('dialogs.inObsAddABrowser')} <code>http://localhost:{s.obsPort}/</code>{t('dialogs.size19201080TheBackground')} <code>?top</code>{t('dialogs.toTheAddressToPut')} <code>?plain</code>{t('dialogs.toRemoveTheBacking')}</p>
+            </>
+          )}
+        </>
+      )}
+      {tab === 'keys' && (
+          <dl className="keys">
+            <dt>{t('dialogs.orSpace')}</dt><dd>{t('dialogs.nextSlide')}</dd>
+            <dt>←</dt><dd>{t('dialogs.previousSlide')}</dd>
+            <dt>B</dt><dd>{t('dialogs.blackScreen')}</dd>
+            <dt>{t('dialogs.cOrF2')}</dt><dd>{t('dialogs.clearTheTextTheBackground')}</dd>
+            <dt>Ctrl/⌘ + Shift + B</dt><dd>{t('dialogs.blackOutAllScreens')}</dd>
+            <dt>Alt + ↑ ↓</dt><dd>{t('dialogs.moveTheSelectedPlanItem')}</dd>
+          </dl>
+      )}
     </Modal>
   )
 }
@@ -354,47 +377,48 @@ export function SpeechDialog({ lib, save, onClose }: { lib: Library; save: Save;
     const { stored } = await window.svitlo.setSpeechKey(value)
     setHasKey(!!value)
     setKey('')
-    setNote(value ? (stored ? 'Ключ збережено в зашифрованому вигляді.' : 'Система не підтримує шифрування, тому ключ діятиме лише до закриття програми.') : '')
+    setNote(value ? (stored ? t('dialogs.theKeyIsSavedIn') : t('dialogs.thisSystemDoesNotSupport')) : '')
   }
   return (
-    <Modal title="Слухання проповіді" onClose={onClose}>
-      <h3>Коли почуто місце з Біблії</h3>
-      <Segmented label="Режим" value={s.speechMode} onChange={(speechMode) => set({ speechMode })} options={[['suggest', 'Пропонувати'], ['auto', 'Показувати одразу']]} />
-      <p className="hint">{s.speechMode === 'auto' ? 'Чітко назване місце з віршем одразу йде на екран. Цитати без адреси все одно лише пропонуються.' : 'Місце з’являється у списку, а на екран іде після вашого натискання.'}</p>
-      <Check label="Впізнавати вірші за цитатою, без назви місця" checked={s.speechQuotes} onChange={(speechQuotes) => set({ speechQuotes })} />
-      <h3>Звук</h3>
-      <Field label="Джерело (мікшер або мікрофон)">
+    <Modal title={t('dialogs.sermonListening')} onClose={onClose}>
+      <h3>{t('dialogs.whenABibleReferenceIs')}</h3>
+      <Segmented label={t('dialogs.mode')} value={s.speechMode} onChange={(speechMode) => set({ speechMode })} options={[['suggest', t('dialogs.suggest')], ['auto', t('dialogs.showAtOnce')]]} />
+      <p className="hint">{s.speechMode === 'auto' ? t('dialogs.aClearlySpokenReferenceWith') : t('dialogs.theReferenceAppearsInThe')}</p>
+      <Check label={t('dialogs.recogniseVersesByQuoteWithout')} checked={s.speechQuotes} onChange={(speechQuotes) => set({ speechQuotes })} />
+      <h3>{t('dialogs.sound')}</h3>
+      <Field label={t('dialogs.sourceMixerOrMicrophone')}>
         <select value={s.speechDevice} onChange={(e) => set({ speechDevice: e.target.value })}>
-          <option value="">Стандартне в системі</option>
-          {devices.map((d, i) => <option key={d.deviceId || i} value={d.deviceId}>{d.label || `Джерело ${i + 1}`}</option>)}
+          <option value="">{t('dialogs.systemDefault')}</option>
+          {devices.map((d, i) => <option key={d.deviceId || i} value={d.deviceId}>{d.label || t('dialogs.source', { p0: i + 1 })}</option>)}
         </select>
       </Field>
-      <Check label="Приглушувати шум (для мікрофона ноутбука, не для мікшера)" checked={s.speechNoise} onChange={(speechNoise) => set({ speechNoise })} />
-      <h3>Ключ Deepgram</h3>
+      <Check label={t('dialogs.reduceNoiseForALaptop')} checked={s.speechNoise} onChange={(speechNoise) => set({ speechNoise })} />
+      <h3>{t('dialogs.deepgramKey')}</h3>
       {hasKey ? (
-        <div className="tools"><span>Ключ додано</span><button className="danger" onClick={() => void store('')}>Видалити ключ</button></div>
+        <div className="tools"><span>{t('dialogs.keyAdded')}</span><button className="danger" onClick={() => void store('')}>{t('dialogs.deleteKey')}</button></div>
       ) : (
         <form className="tools" onSubmit={(e) => { e.preventDefault(); if (key.trim()) void store(key.trim()) }}>
-          <input type="password" aria-label="Ключ Deepgram" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} />
-          <button className="primary" disabled={!key.trim()}>Зберегти ключ</button>
+          <input type="password" aria-label={t('dialogs.deepgramKey')} autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} />
+          <button className="primary" disabled={!key.trim()}>{t('dialogs.saveKey')}</button>
         </form>
       )}
       {note && <p className="hint">{note}</p>}
-      <p className="hint">Ключ створюють на console.deepgram.com. Поки слухання ввімкнено, звук передається до Deepgram через інтернет. Програма його не записує.</p>
+      <p className="hint">{t('dialogs.createAKeyAtConsole')}</p>
     </Modal>
   )
 }
 
-const LANGS: Record<string, string> = {
-  uk: 'українська', ru: 'російська', be: 'білоруська', bg: 'болгарська', ky: 'киргизька', pl: 'польська', de: 'німецька', en: 'англійська', other: 'мову не визначено'
-}
-const LICENSES: Record<License, [string, string]> = {
-  ready: ['Ready', 'Вільний переклад, суспільне надбання'],
-  licensed: ['Licensed', 'Захищений авторським правом: потрібен дозвіл правовласника'],
-  unknown: ['Статус невідомий', 'Перевірте умови використання у видавця']
-}
-const LicenseBadge = ({ license }: { license: License }) => <span className={`badge ${license}`} title={LICENSES[license][1]}>{LICENSES[license][0]}</span>
-const size = (b: BibleStats): string => `книг: ${b.books}, розділів: ${b.chapters}, віршів: ${b.verses}`
+const langs = (): Record<string, string> => ({
+  uk: t('dialogs.ukrainian'), ru: t('dialogs.russian'), be: t('dialogs.belarusian'), bg: t('dialogs.bulgarian'), ky: t('dialogs.kyrgyz'), pl: t('dialogs.polish'), de: t('dialogs.german'), en: t('dialogs.english'), other: t('dialogs.languageNotDetected')
+})
+const langName = (code: string): string => langs()[code] ?? code
+const licenses = (): Record<License, [string, string]> => ({
+  ready: ['Ready', t('dialogs.freeTranslationPublicDomain')],
+  licensed: ['Licensed', t('dialogs.protectedByCopyrightTheRights')],
+  unknown: [t('dialogs.statusUnknown'), t('dialogs.checkTheTermsOfUse')]
+})
+const LicenseBadge = ({ license }: { license: License }) => <span className={`badge ${license}`} title={licenses()[license][1]}>{licenses()[license][0]}</span>
+const size = (b: BibleStats): string => t('dialogs.booksChaptersVerses', { p0: b.books, p1: b.chapters, p2: b.verses })
 
 /** Спершу показує знайдене, записує лише після підтвердження. Наперед вибрано українське. */
 export function ImportDialog({ scan, commit, onClose }: { scan: ImportScan; commit: (ids: string[]) => Promise<ImportResult>; onClose: () => void }) {
@@ -409,7 +433,7 @@ export function ImportDialog({ scan, commit, onClose }: { scan: ImportScan; comm
       setState(await commit([...chosen]))
     } catch (e) {
       setState('choose')
-      setError(`Не вдалося записати дані на диск. ${(e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')}`)
+      setError(t('dialogs.couldNotWriteTheData', { p0: (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '') }))
     }
   }
   const done = typeof state === 'object' ? state : null
@@ -418,37 +442,37 @@ export function ImportDialog({ scan, commit, onClose }: { scan: ImportScan; comm
   return (
     <Modal
       wide
-      title="Імпорт"
+      title={t('library.import')}
       onClose={onClose}
       footer={
         done || empty ? (
-          <button className="primary end" onClick={onClose}>Готово</button>
+          <button className="primary end" onClick={onClose}>{t('dialogs.done')}</button>
         ) : (
           <>
-            <button className="end" disabled={state === 'busy'} onClick={onClose}>Скасувати</button>
-            <button className="primary" disabled={state === 'busy' || !chosen.size} onClick={() => void run()}>{state === 'busy' ? 'Записую…' : `Імпортувати вибране (${chosen.size})`}</button>
+            <button className="end" disabled={state === 'busy'} onClick={onClose}>{t('dialogs.cancel')}</button>
+            <button className="primary" disabled={state === 'busy' || !chosen.size} onClick={() => void run()}>{state === 'busy' ? t('dialogs.saving') : t('dialogs.importSelected', { p0: chosen.size })}</button>
           </>
         )
       }
     >
       {error && <p className="speech-error" role="alert">{error}</p>}
-      {empty && <p>Пісенників і перекладів Біблії тут не знайдено.</p>}
+      {empty && <p>{t('dialogs.noSongbooksOrBibleTranslations')}</p>}
       {done && (
         <>
-          {scan.books.length > 0 && <p>Додано пісень: {done.added}. Уже були в бібліотеці: {done.duplicates}</p>}
-          {done.translations.length > 0 && <div><h3>Додано переклади</h3><ul>{done.translations.map((t) => <li key={t.id}>{t.name}: {size(t)}</li>)}</ul></div>}
-          {skipped.length > 0 && <div><h3>Пропущено, бо не вибрано</h3><ul className="hint">{skipped.map((x) => <li key={x.id}>{x.name} ({x.file}), {LANGS[x.lang] ?? x.lang}</li>)}</ul></div>}
+          {scan.books.length > 0 && <p>{t('dialogs.songsAddedAlreadyInThe', { p0: done.added, p1: done.duplicates })}</p>}
+          {done.translations.length > 0 && <div><h3>{t('dialogs.translationsAdded')}</h3><ul>{done.translations.map((t) => <li key={t.id}>{t.name}: {size(t)}</li>)}</ul></div>}
+          {skipped.length > 0 && <div><h3>{t('dialogs.skippedBecauseNotSelected')}</h3><ul className="hint">{skipped.map((x) => <li key={x.id}>{x.name} ({x.file}), {langName(x.lang)}</li>)}</ul></div>}
         </>
       )}
       {!done && scan.bibles.length > 0 && (
         <div>
-          <h3>Переклади Біблії</h3>
+          <h3>{t('dialogs.bibleTranslations')}</h3>
           <ul className="pick">
             {scan.bibles.map((b) => (
               <li key={b.id}>
-                <Check label={b.name} checked={chosen.has(b.id)} onChange={() => toggle(b.id)} />
+                <Check label={getLang() === 'en' ? b.nameEn : b.name} checked={chosen.has(b.id)} onChange={() => toggle(b.id)} />
                 <LicenseBadge license={b.license} />
-                <small>{b.file}, {LANGS[b.lang] ?? b.lang}, {size(b)}{b.partial && ', частковий'}{b.exists && ', оновить наявний'}</small>
+                <small>{b.file}, {langName(b.lang)}, {size(b)}{b.partial && t('dialogs.partial')}{b.exists && t('dialogs.willUpdateTheExistingOne')}</small>
               </li>
             ))}
           </ul>
@@ -456,18 +480,18 @@ export function ImportDialog({ scan, commit, onClose }: { scan: ImportScan; comm
       )}
       {!done && scan.books.length > 0 && (
         <div>
-          <h3>Пісенники</h3>
+          <h3>{t('dialogs.songbooks')}</h3>
           <ul className="pick">
             {scan.books.map((b) => (
               <li key={b.id}>
                 <Check label={b.name} checked={chosen.has(b.id)} onChange={() => toggle(b.id)} />
-                <small>{b.file}, {LANGS[b.lang] ?? b.lang}, пісень: {b.count}</small>
+                <small>{t('dialogs.songbookLine', { p0: b.file, p1: langName(b.lang), p2: b.count })}</small>
               </li>
             ))}
           </ul>
         </div>
       )}
-      {scan.failed.length > 0 && <div><h3>Не вдалося прочитати</h3><ul className="hint">{scan.failed.map((f, i) => <li key={i}>{f}</li>)}</ul></div>}
+      {scan.failed.length > 0 && <div><h3>{t('dialogs.couldNotRead')}</h3><ul className="hint">{scan.failed.map((f, i) => <li key={i}>{f}</li>)}</ul></div>}
     </Modal>
   )
 }
@@ -479,18 +503,18 @@ export function TranslationsDialog({ translations, add, remove, onClose }: {
   onClose: () => void
 }) {
   return (
-    <Modal wide title="Переклади Біблії" onClose={onClose} footer={<button className="primary" onClick={add}>Додати переклад</button>}>
+    <Modal wide title={t('dialogs.bibleTranslations')} onClose={onClose} footer={<button className="primary" onClick={add}>{t('dialogs.addTranslation')}</button>}>
       <ul className="pick">
-        {translations.map((t) => (
-          <li key={t.id}>
-            <b>{t.name}</b>
-            <LicenseBadge license={t.license} />
-            <small>{LANGS[t.lang] ?? t.lang}, {size(t)}{t.partial && ', частковий'}</small>
-            {t.custom && <button className="icon end" aria-label={`Видалити переклад ${t.name}`} onClick={() => remove(t)}><Trash2 size={16} /></button>}
+        {translations.map((x) => (
+          <li key={x.id}>
+            <b>{getLang() === 'en' ? x.nameEn : x.name}</b>
+            <LicenseBadge license={x.license} />
+            <small>{langName(x.lang)}, {size(x)}{x.partial && t('dialogs.partial')}</small>
+            {x.custom && <button className="icon end" aria-label={t('dialogs.deleteTranslation', { p0: x.name })} onClick={() => remove(x)}><Trash2 size={16} /></button>}
           </li>
         ))}
       </ul>
-      <p className="hint">Підходять модулі BibleQuote (.zip або bibleqt.ini), MyBible (.SQLite3) і JSON. Ready означає вільний переклад, Licensed: потрібен дозвіл правовласника.</p>
+      <p className="hint">{t('dialogs.biblequoteZipOrBibleqtIni')}</p>
     </Modal>
   )
 }

@@ -39,6 +39,7 @@ export const defaultThemes: Theme[] = [
 ]
 
 export const defaultSettings: Settings = {
+  lang: 'uk',
   transition: 'fade',
   transitionMs: 400,
   songThemeId: 'dawn',

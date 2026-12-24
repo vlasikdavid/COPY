@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import { createServer, type Server, type ServerResponse } from 'node:http'
 import type { LiveState } from '../shared/types'
 
@@ -55,7 +56,7 @@ export class ObsServer {
     })
     await new Promise<void>((resolve, reject) => {
       server.once('error', (e: NodeJS.ErrnoException) =>
-        reject(new Error(e.code === 'EADDRINUSE' ? `Порт ${port} зайнятий іншою програмою. Виберіть інший.` : 'Не вдалося ввімкнути титри для OBS.'))
+        reject(new Error(e.code === 'EADDRINUSE' ? t('obs.portIsUsedByAnother', { p0: port }) : t('obs.couldNotTurnOnObs')))
       )
       server.listen(port, '127.0.0.1', resolve)
     })

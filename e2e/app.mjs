@@ -319,6 +319,7 @@ await step('імпорт .txt, теки з модулями та помилка 
   db.close()
   await pick(app, [join(dir, 'Modules')])
   await page.getByRole('button', { name: 'Налаштування', exact: true }).click()
+  await page.getByRole('radio', { name: 'Дані та OBS' }).click()
   await page.getByRole('button', { name: 'Вибрати теку VisioBible' }).click()
   await page.getByLabel('Друга база').check()
   await page.getByLabel('Наш переклад').check()
@@ -433,9 +434,38 @@ await step('конструктор слайдів', async () => {
   await page.locator('.monitor [data-live-body]').getByText('Віра, надія, любов').waitFor()
 })
 
+await step('перемикання мови інтерфейсу', async () => {
+  await page.getByRole('button', { name: 'Налаштування', exact: true }).click()
+  await page.getByRole('radio', { name: 'English' }).click()
+  await page.getByRole('heading', { name: 'Settings' }).waitFor()
+  const cyrillic = async (where) => (await page.locator(where).innerText()).match(/[^\n]*[а-яіїєґ][^\n]*/gi)?.filter((l) => !/Українська|Світло/.test(l)) ?? []
+  for (const tab of ['Screen', 'Data and OBS', 'Keys', 'General']) {
+    await page.getByRole('radio', { name: tab }).click()
+    assert.deepEqual(await cyrillic('dialog'), [], tab)
+  }
+  await shot(page, 'english')
+  await page.keyboard.press('Escape')
+  assert.deepEqual(await cyrillic('.topbar'), [])
+  for (const tab of ['Plan', 'Songs', 'Bible', 'Slides', 'Media']) await page.getByRole('tab', { name: tab }).click()
+  await page.getByRole('tab', { name: 'Bible' }).click()
+  assert.deepEqual(await cyrillic('.books'), [])
+  await page.waitForTimeout(200)
+  await app.close()
+  ;({ app, page } = await launch())
+  await page.getByRole('tab', { name: 'Songs' }).waitFor()
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.getByRole('radio', { name: 'Українська' }).click()
+  await page.keyboard.press('Escape')
+  await page.getByRole('tab', { name: 'Слайди' }).click()
+  await page.getByRole('button', { name: /Проповідь/ }).click()
+  await page.getByRole('button', { name: '1: показати' }).click()
+  await page.locator('.monitor [data-live-body]').getByText('Віра, надія, любов').waitFor()
+})
+
 await step('титри для OBS', async () => {
   const port = 20000 + Math.floor(Math.random() * 20000)
   await page.getByRole('button', { name: 'Налаштування', exact: true }).click()
+  await page.getByRole('radio', { name: 'Дані та OBS' }).click()
   await page.getByLabel('Передавати текст в OBS', { exact: false }).check()
   await page.getByLabel('Порт').fill(String(port))
   await page.getByLabel('Порт').blur()

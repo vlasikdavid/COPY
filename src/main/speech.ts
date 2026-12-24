@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import type { SpeechEvent } from '../shared/types'
 
 const HOST = 'api.deepgram.com'
@@ -36,23 +37,23 @@ export class Speech {
     this.stop()
     const run = ++this.run
     const key = this.key()
-    if (!key) return this.fail('Спершу введіть ключ Deepgram у налаштуваннях слухання.')
+    if (!key) return this.fail(t('listening.firstEnterADeepgramKey'))
     this.emit({ status: 'connecting' })
     if (!this.testUrl) {
       try {
         const r = await fetch(`https://${HOST}/v1/auth/token`, { headers: { Authorization: `Token ${key}` }, signal: AbortSignal.timeout(8000) })
         if (run !== this.run) return false
-        if (r.status === 401 || r.status === 403) return this.fail('Deepgram не прийняв ключ. Перевірте його в налаштуваннях слухання.')
+        if (r.status === 401 || r.status === 403) return this.fail(t('speech.deepgramDidNotAcceptThe'))
       } catch {
         if (run !== this.run) return false
-        return this.fail('Немає зв’язку з Deepgram. Перевірте інтернет.')
+        return this.fail(t('speech.noConnectionToDeepgramCheck'))
       }
     }
     for (const v of VARIANTS) {
       const ok = await this.connect(run, key, v)
       if (run !== this.run || ok) return ok && run === this.run
     }
-    return this.fail('Не вдалося розпочати розпізнавання. Перевірте інтернет і кредит в акаунті Deepgram.')
+    return this.fail(t('speech.couldNotStartRecognitionCheck'))
   }
 
   audio(chunk: ArrayBuffer): void {
@@ -124,7 +125,7 @@ export class Speech {
   /** Зв'язок зник посеред служіння: пробуємо далі, доки оператор не вимкне. */
   private async reconnect(run: number, key: string, variant: (typeof VARIANTS)[number]): Promise<void> {
     for (let i = 0; run === this.run; i++) {
-      this.emit({ status: 'reconnecting', message: 'Зв’язок перервався, відновлюю…' })
+      this.emit({ status: 'reconnecting', message: t('speech.theConnectionDroppedReconnecting') })
       await new Promise((r) => setTimeout(r, RETRY[Math.min(i, RETRY.length - 1)]))
       if (run !== this.run || (await this.connect(run, key, variant))) return
     }

@@ -1,3 +1,4 @@
+import { getLang, t } from './i18n'
 import { normalize } from './text'
 import type { BibleFile } from './types'
 
@@ -85,6 +86,37 @@ function aliases(extra: string): string[] {
   return [...extra.split(' ').filter((w) => w.length > 1 && !['до', 'of'].includes(w)).map(squash), squash(extra)]
 }
 
+const EN = [
+  'Genesis', 'Exodus', 'Leviticus', 'Numbers', 'Deuteronomy', 'Joshua', 'Judges', 'Ruth', '1 Samuel', '2 Samuel', '1 Kings',
+  '2 Kings', '1 Chronicles', '2 Chronicles', 'Ezra', 'Nehemiah', 'Esther', 'Job', 'Psalms', 'Proverbs', 'Ecclesiastes', 'Song of Songs',
+  'Isaiah', 'Jeremiah', 'Lamentations', 'Ezekiel', 'Daniel', 'Hosea', 'Joel', 'Amos', 'Obadiah', 'Jonah', 'Micah',
+  'Nahum', 'Habakkuk', 'Zephaniah', 'Haggai', 'Zechariah', 'Malachi', 'Matthew', 'Mark', 'Luke', 'John', 'Acts',
+  'Romans', '1 Corinthians', '2 Corinthians', 'Galatians', 'Ephesians', 'Philippians', 'Colossians', '1 Thessalonians', '2 Thessalonians', '1 Timothy', '2 Timothy',
+  'Titus', 'Philemon', 'Hebrews', 'James', '1 Peter', '2 Peter', '1 John', '2 John', '3 John', 'Jude', 'Revelation'
+]
+const EN_SHORT = [
+  'Gen', 'Ex', 'Lev', 'Num', 'Deut', 'Josh', 'Judg', 'Ruth', '1 Sam', '2 Sam', '1 Kgs',
+  '2 Kgs', '1 Chr', '2 Chr', 'Ezra', 'Neh', 'Esth', 'Job', 'Ps', 'Prov', 'Eccl', 'Song',
+  'Isa', 'Jer', 'Lam', 'Ezek', 'Dan', 'Hos', 'Joel', 'Amos', 'Obad', 'Jon', 'Mic',
+  'Nah', 'Hab', 'Zeph', 'Hag', 'Zech', 'Mal', 'Matt', 'Mark', 'Luke', 'John', 'Acts',
+  'Rom', '1 Cor', '2 Cor', 'Gal', 'Eph', 'Phil', 'Col', '1 Th', '2 Th', '1 Tim', '2 Tim',
+  'Titus', 'Phlm', 'Heb', 'Jas', '1 Pet', '2 Pet', '1 Jn', '2 Jn', '3 Jn', 'Jude', 'Rev'
+]
+const RU = [
+  'Бытие', 'Исход', 'Левит', 'Числа', 'Второзаконие', 'Иисус Навин', 'Судей', 'Руфь', '1 Царств', '2 Царств', '3 Царств',
+  '4 Царств', '1 Паралипоменон', '2 Паралипоменон', 'Ездра', 'Неемия', 'Есфирь', 'Иов', 'Псалтирь', 'Притчи', 'Екклесиаст', 'Песнь песней',
+  'Исаия', 'Иеремия', 'Плач Иеремии', 'Иезекииль', 'Даниил', 'Осия', 'Иоиль', 'Амос', 'Авдий', 'Иона', 'Михей',
+  'Наум', 'Аввакум', 'Софония', 'Аггей', 'Захария', 'Малахия', 'Матфея', 'Марка', 'Луки', 'Иоанна', 'Деяния',
+  'Римлянам', '1 Коринфянам', '2 Коринфянам', 'Галатам', 'Ефесянам', 'Филиппийцам', 'Колоссянам', '1 Фессалоникийцам', '2 Фессалоникийцам', '1 Тимофею', '2 Тимофею',
+  'Титу', 'Филимону', 'Евреям', 'Иакова', '1 Петра', '2 Петра', '1 Иоанна', '2 Иоанна', '3 Иоанна', 'Иуды', 'Откровение'
+]
+
+/** Назва книги мовою перекладу на слайді або мовою інтерфейсу. */
+export function bookName(book: number, lang: string = getLang()): string {
+  return (lang === 'en' ? EN : lang === 'ru' ? RU : undefined)?.[book] ?? BOOKS[book]?.name ?? '?'
+}
+export const bookShort = (book: number): string => (getLang() === 'en' ? EN_SHORT[book] : BOOKS[book].short)
+
 export function findBook(query: string): number {
   const q = squash(query)
   if (!q) return -1
@@ -113,8 +145,8 @@ export function parseRef(input: string): BibleRef | null {
   return { book, chapter: Number(m[2]), from, to: from !== null && to !== null ? Math.max(from, to) : null }
 }
 
-export function formatRef(book: number, chapter: number, from?: number | null, to?: number | null): string {
-  const base = `${BOOKS[book]?.name ?? '?'} ${chapter}`
+export function formatRef(book: number, chapter: number, from?: number | null, to?: number | null, lang?: string): string {
+  const base = `${bookName(book, lang)} ${chapter}`
   if (!from) return base
   return to && to !== from ? `${base}:${from}–${to}` : `${base}:${from}`
 }
@@ -136,33 +168,33 @@ function cleanVerse(t: string): string {
  */
 export function parseBibleFile(data: unknown, fallbackName: string): Omit<BibleFile, 'id'> {
   const d = data as Record<string, any>
-  if (!Array.isArray(d?.books)) throw new Error('У файлі немає списку книг "books"')
+  if (!Array.isArray(d?.books)) throw new Error(t('bibles.theFileHasNoList'))
   const numbered = d.books.length > 0 && d.books.every((b: any) => Number.isInteger(b?.no))
-  if (!numbered && d.books.length !== 66) throw new Error('У файлі має бути 66 книг у полі "books"')
+  if (!numbered && d.books.length !== 66) throw new Error(t('bibles.theFileMustHave66'))
   const books: string[][][] = BOOKS.map(() => [])
   d.books.forEach((b: any, i: number) => {
     const at = numbered ? b.no - 1 : i
     if (at < 0 || at > 65) return
-    const place = BOOKS[at].name
+    const place = bookName(at)
     const chapters = Array.isArray(b) ? b : b?.chapters
-    if (!Array.isArray(chapters)) throw new Error(`Немає розділів: ${place}`)
+    if (!Array.isArray(chapters)) throw new Error(t('bibles.noChapters', { p0: place }))
     const out: string[][] = []
     chapters.forEach((c: any, ci: number) => {
       const verses = Array.isArray(c) ? c : c?.verses
       const cn = Array.isArray(c) ? ci + 1 : Number(c?.chapter ?? c?.n ?? ci + 1)
-      if (!Array.isArray(verses) || !Number.isInteger(cn) || cn < 1 || cn > 200) throw new Error(`Некоректний розділ: ${place} ${ci + 1}`)
+      if (!Array.isArray(verses) || !Number.isInteger(cn) || cn < 1 || cn > 200) throw new Error(t('bibles.invalidChapter', { p0: place, p1: ci + 1 }))
       const list: string[] = []
       verses.forEach((v: any, vi: number) => {
         const n = typeof v === 'string' ? vi + 1 : Number(v?.verse ?? v?.number ?? v?.n ?? vi + 1)
         const text = typeof v === 'string' ? v : v?.text
-        if (!Number.isInteger(n) || n < 1 || n > 200 || typeof text !== 'string') throw new Error(`Некоректний вірш: ${place} ${cn}`)
+        if (!Number.isInteger(n) || n < 1 || n > 200 || typeof text !== 'string') throw new Error(t('bibles.invalidVerse', { p0: place, p1: cn }))
         list[n - 1] = cleanVerse(text)
       })
       out[cn - 1] = Array.from(list, (t) => t ?? '')
     })
     books[at] = Array.from(out, (c) => c ?? [])
   })
-  if (!books.some((b) => b.some((c) => c.some(Boolean)))) throw new Error('У файлі немає тексту віршів')
+  if (!books.some((b) => b.some((c) => c.some(Boolean)))) throw new Error(t('bibles.theFileHasNoVerse'))
   const str = (v: unknown, f: string): string => (typeof v === 'string' && v.trim() ? v.trim() : f)
   const name = str(d.name ?? d.title ?? d.translation, fallbackName)
   // «Огієнко (Біблія, переклад І. Огієнка)» → на слайді досить «Огієнко».

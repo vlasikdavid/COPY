@@ -153,6 +153,8 @@ export interface SavedOutput {
 }
 
 export interface Settings {
+  /** Мова інтерфейсу */
+  lang: 'uk' | 'en'
   transition: Transition
   transitionMs: number
   songThemeId: string

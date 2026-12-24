@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import { existsSync, readdirSync } from 'node:fs'
 import { mkdir, readFile, rm, stat } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
@@ -90,7 +91,7 @@ export class Bibles {
     const content = JSON.stringify({ id, ...parsed })
     await writeSafe(path, content)
     // Перевіряємо сам диск: повний диск чи антивірус можуть обрізати файл без помилки.
-    if ((await stat(path)).size !== Buffer.byteLength(content)) throw new Error(`Переклад «${parsed.name}» записався не повністю`)
+    if ((await stat(path)).size !== Buffer.byteLength(content)) throw new Error(t('bibles.theTranslationWasNotWritten', { p0: parsed.name }))
     this.cache.delete(id)
     this.index.delete(id)
     this.quotes.delete(id)

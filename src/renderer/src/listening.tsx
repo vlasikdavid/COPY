@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { Mic, MicOff, Settings as Gear, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { formatRef } from '../../shared/bible'
@@ -97,7 +98,7 @@ export function useListening(settings: Settings, onAuto: (d: Detection) => void)
     listener.current.reset()
     recent.current = []
     try {
-      if (!(await window.svitlo.hasSpeechKey())) throw new Error('Спершу введіть ключ Deepgram у налаштуваннях слухання.')
+      if (!(await window.svitlo.hasSpeechKey())) throw new Error(t('listening.firstEnterADeepgramKey'))
       // Спершу сервіс (він же просить дозвіл macOS), потім звук.
       if (!(await window.svitlo.startSpeech()) || run !== attempt.current) return
       const audio = { echoCancellation: false, noiseSuppression: s.speechNoise, autoGainControl: true }
@@ -106,8 +107,8 @@ export function useListening(settings: Settings, onAuto: (d: Detection) => void)
         .catch((e: DOMException) => {
           throw new Error(
             e.name === 'OverconstrainedError' || e.name === 'NotFoundError'
-              ? 'Вибраного джерела звуку немає. Під’єднайте мікшер або виберіть інше джерело.'
-              : 'Немає доступу до мікрофона. Перевірте дозвіл у налаштуваннях системи.'
+              ? t('listening.theSelectedSoundSourceIs')
+              : t('listening.noAccessToTheMicrophone')
           )
         })
       if (run !== attempt.current) return stream.getTracks().forEach((t) => t.stop())
@@ -119,7 +120,7 @@ export function useListening(settings: Settings, onAuto: (d: Detection) => void)
         }
       }
       stream.getAudioTracks()[0].onended = () => {
-        void halt('Джерело звуку від’єднано.')
+        void halt(t('listening.theSoundSourceWasDisconnected'))
       }
       await ctx.audioWorklet.addModule('./pcm-worklet.js')
       const node = new AudioWorkletNode(ctx, 'pcm', { numberOfOutputs: 0 })
@@ -141,7 +142,7 @@ export function useListening(settings: Settings, onAuto: (d: Detection) => void)
   }
 }
 
-const TITLE: Record<Status, string> = { off: 'Вимкнено', connecting: 'З’єднуюсь…', listening: 'Слухаю', reconnecting: 'Відновлюю зв’язок…', error: 'Помилка' }
+const titles = (): Record<Status, string> => ({ off: t('dialogs.off'), connecting: t('listening.connecting'), listening: t('listening.listening'), reconnecting: t('listening.reconnecting'), error: t('listening.error') })
 
 export function ListeningPanel({ state, settings, openSettings, onShow, onOpen }: {
   state: ReturnType<typeof useListening>
@@ -158,33 +159,33 @@ export function ListeningPanel({ state, settings, openSettings, onShow, onOpen }
     void box.current?.scrollTo(0, box.current.scrollHeight)
   }, [lines, interim])
   return (
-    <section className="listening" aria-label="Слухання проповіді">
+    <section className="listening" aria-label={t('dialogs.sermonListening')}>
       <div className="monitor-head">
-        <h2>Слухання проповіді</h2>
-        <button className="icon" aria-label="Налаштування слухання" onClick={openSettings}><Gear size={16} /></button>
+        <h2>{t('dialogs.sermonListening')}</h2>
+        <button className="icon" aria-label={t('listening.listeningSettings')} onClick={openSettings}><Gear size={16} /></button>
       </div>
       <button className={on ? 'on' : ''} onClick={() => void (on ? state.stop() : state.start())}>
-        {on ? <MicOff size={16} /> : <Mic size={16} />}{on ? 'Зупинити' : 'Слухати'}
-        <span className="end">{on ? TITLE[status] : ''}</span>
+        {on ? <MicOff size={16} /> : <Mic size={16} />}{on ? t('listening.stop') : t('listening.listen')}
+        <span className="end">{on ? titles()[status] : ''}</span>
       </button>
-      {on && <div className="level" role="meter" aria-label="Рівень звуку"><span style={{ width: `${Math.min(100, Math.sqrt(level) * 160)}%` }} /></div>}
+      {on && <div className="level" role="meter" aria-label={t('listening.soundLevel')}><span style={{ width: `${Math.min(100, Math.sqrt(level) * 160)}%` }} /></div>}
       {message && <p className={status === 'error' ? 'speech-error' : 'hint'}>{message}</p>}
       {(lines.length > 0 || interim) && <div className="transcript" ref={box}>{lines.join(' ')} <i>{interim}</i></div>}
       {found.length > 0 && (
         <ul className="found">
           {found.map((d) => (
             <li key={d.id}>
-              <button className="row" title="Відкрити розділ" onClick={() => onOpen(d)}>
+              <button className="row" title={t('listening.openTheChapter')} onClick={() => onOpen(d)}>
                 <b>{formatRef(d.book, d.chapter, d.from, d.to)}</b>
-                <small>{d.kind === 'quote' ? `схоже на цитату, ${Math.round(d.confidence * 100)}%` : `почуто, ${Math.round(d.confidence * 100)}%`}</small>
+                <small>{d.kind === 'quote' ? t('listening.looksLikeAQuote', { p0: Math.round(d.confidence * 100) }) : t('listening.heard', { p0: Math.round(d.confidence * 100) })}</small>
               </button>
-              {d.from !== null && <button className="primary" onClick={() => onShow(d)}>Показати</button>}
-              <button className="icon" aria-label={`Відхилити ${formatRef(d.book, d.chapter, d.from, d.to)}`} onClick={() => state.dismiss(d.id)}><X size={15} /></button>
+              {d.from !== null && <button className="primary" onClick={() => onShow(d)}>{t('dialogs.show')}</button>}
+              <button className="icon" aria-label={t('listening.dismiss', { p0: formatRef(d.book, d.chapter, d.from, d.to) })} onClick={() => state.dismiss(d.id)}><X size={15} /></button>
             </li>
           ))}
         </ul>
       )}
-      {on && found.length === 0 && <p className="hint">{settings.speechMode === 'auto' ? 'Назване місце з’явиться на екрані саме.' : 'Назване місце з’явиться тут, а на екран піде після вашого натискання.'}</p>}
+      {on && found.length === 0 && <p className="hint">{settings.speechMode === 'auto' ? t('listening.aSpokenReferenceWillAppear') : t('listening.aSpokenReferenceAppearsHere')}</p>}
     </section>
   )
 }

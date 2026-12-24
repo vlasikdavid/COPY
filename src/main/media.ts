@@ -1,3 +1,4 @@
+import { t } from '../shared/i18n'
 import { createReadStream } from 'node:fs'
 import { copyFile, mkdir, rm, stat } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
@@ -22,7 +23,7 @@ export const MEDIA_EXTENSIONS = Object.keys(TYPES).map((e) => e.slice(1))
 export async function importFile(dir: string, source: string): Promise<MediaItem> {
   const ext = extname(source).toLowerCase()
   const type = TYPES[ext]
-  if (!type) throw new Error(`Непідтримуваний формат: ${ext}`)
+  if (!type) throw new Error(t('media.unsupportedFormat', { p0: ext }))
   await mkdir(dir, { recursive: true })
   const id = randomUUID()
   const file = id + ext

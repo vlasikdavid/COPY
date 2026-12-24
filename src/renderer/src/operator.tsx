@@ -1,3 +1,4 @@
+import { setLang, t } from '../../shared/i18n'
 import { AlarmClock, BookOpen, Image, ListMusic, Megaphone, MonitorUp, Music, Palette, Pencil, Plus, Presentation, Settings as Gear, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -5,6 +6,7 @@ import type { BibleOpen, CustomDeck, HistoryItem, ImportResult, ImportScan, Libr
 import { formatRef } from '../../shared/bible'
 import { buildDeck, idleBackdrop, type Chapter, type DeckSlide, type Open } from './deck'
 import { newDeck, SlideEditor } from './editor'
+import { useLang } from './lang'
 import { ListeningPanel, useListening, type Detection } from './listening'
 import { AlertDialog, ImportDialog, OutputsDialog, SettingsDialog, SongDialog, SpeechDialog, TextDialog, ThemesDialog, TimerDialog, TranslationsDialog } from './dialogs'
 import { BibleTab, DecksTab, MediaTab, PlanTab, SongsTab, type Tab } from './library'
@@ -21,17 +23,18 @@ type DialogState =
   | { kind: 'song'; song: Song | null }
   | { kind: 'text'; item: Extract<PlanItem, { kind: 'text' }> | null }
 
-const TABS: [Tab, string, typeof Music][] = [
-  ['plan', 'План', ListMusic],
-  ['songs', 'Пісні', Music],
-  ['bible', 'Біблія', BookOpen],
-  ['decks', 'Слайди', Presentation],
-  ['media', 'Медіа', Image]
+const tabs = (): [Tab, string, typeof Music][] => [
+  ['plan', t('main.plan'), ListMusic],
+  ['songs', t('main.songs'), Music],
+  ['bible', t('main.bible'), BookOpen],
+  ['decks', t('main.slides'), Presentation],
+  ['media', t('main.media'), Image]
 ]
 
 const MOD = navigator.userAgent.includes('Mac') ? '⌘' : 'Ctrl '
 
 function App({ initial, initialLive, initialOutputs }: { initial: Library; initialLive: LiveState; initialOutputs: OutputsState }) {
+  const lang = useLang()
   const [lib, setLib] = useState(initial)
   const [live, setLive] = useState(initialLive)
   const [outputs, setOutputs] = useState(initialOutputs)
@@ -72,9 +75,10 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
 
   const save = useCallback((patch: Partial<Library>) => {
     setLib((l) => ({ ...l, ...patch }))
-    window.svitlo.saveLibrary(patch).catch((e) => fail(`Не вдалося зберегти зміни. ${e instanceof Error ? e.message : e}`))
+    window.svitlo.saveLibrary(patch).catch((e) => fail(t('main.couldNotSaveTheChanges', { p0: e instanceof Error ? e.message : e })))
     if (patch.settings) {
       const { transition, transitionMs } = patch.settings
+      setLang(patch.settings.lang)
       update({ transition, transitionMs })
     }
   }, [fail, update])
@@ -135,9 +139,9 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
   const loading = open?.kind === 'bible' && chapter.id !== chapterId
   const deck = useMemo(() => {
     if (!open || loading) return null
-    const short = (id: string | null): string => translations.find((t) => t.id === id)?.short ?? ''
-    return buildDeck(lib, open, chapter, open.kind === 'bible' ? short(open.translation) : '', short(secondId))
-  }, [lib.songs, lib.themes, lib.media, lib.decks, lib.settings, open, chapter, loading, translations, secondId])
+    const info = (id: string | null): TranslationInfo | undefined => translations.find((x) => x.id === id)
+    return buildDeck(lib, open, chapter, open.kind === 'bible' ? info(open.translation) : undefined, info(secondId))
+  }, [lib.songs, lib.themes, lib.media, lib.decks, lib.settings, open, chapter, loading, translations, secondId, lang])
 
   const from = open?.kind === 'bible' ? open.from : null
   const to = open?.kind === 'bible' ? open.to : null
@@ -182,7 +186,7 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
     setQueued(null)
     const i = deck.slides.findIndex(inRange)
     if (i >= 0) show(i)
-    else fail('Такого вірша немає в цьому перекладі.')
+    else fail(t('main.thisTranslationDoesNotHave'))
   }, [queued, deck, open])
 
   const toOpen = (d: Detection): BibleOpen => ({
@@ -276,21 +280,21 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
     setOpen(item, item.id)
     setDialog(null)
   }
-  const removeTranslation = async (t: TranslationInfo): Promise<void> => {
-    if (!(await window.svitlo.confirm(`Видалити переклад «${t.name}» з програми?`, 'Видалити'))) return
+  const removeTranslation = async (tr: TranslationInfo): Promise<void> => {
+    if (!(await window.svitlo.confirm(t('main.removeTheTranslationFromThe', { p0: tr.name }), t('main.delete')))) return
     try {
-      await window.svitlo.removeTranslation(t.id)
-      const next = translations.find((x) => x.id !== t.id)!.id
+      await window.svitlo.removeTranslation(tr.id)
+      const next = translations.find((x) => x.id !== tr.id)!.id
       const { settings } = lib
       save({
         settings: {
           ...settings,
-          translation: settings.translation === t.id ? next : settings.translation,
-          secondTranslation: settings.secondTranslation === t.id ? null : settings.secondTranslation
+          translation: settings.translation === tr.id ? next : settings.translation,
+          secondTranslation: settings.secondTranslation === tr.id ? null : settings.secondTranslation
         },
-        plan: lib.plan.map((p) => (p.kind === 'bible' && p.translation === t.id ? { ...p, translation: next } : p))
+        plan: lib.plan.map((p) => (p.kind === 'bible' && p.translation === tr.id ? { ...p, translation: next } : p))
       })
-      if (open?.kind === 'bible' && open.translation === t.id) setOpen({ ...open, translation: next })
+      if (open?.kind === 'bible' && open.translation === tr.id) setOpen({ ...open, translation: next })
       await reload()
     } catch (e) {
       fail(e)
@@ -318,7 +322,7 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
   }
   const deleteMedia = async (id: string): Promise<void> => {
     const m = lib.media.find((x) => x.id === id)
-    if (!m || !(await window.svitlo.confirm(`Видалити «${m.name}» з програми? Оригінал на диску залишиться.`, 'Видалити'))) return
+    if (!m || !(await window.svitlo.confirm(t('main.removeFromTheAppThe', { p0: m.name }), t('main.delete')))) return
     save({ media: lib.media.filter((x) => x.id !== id), plan: lib.plan.filter((p) => p.kind !== 'media' || p.mediaId !== id) })
     setOpenState(null)
     window.svitlo.deleteMedia(m.file).catch(fail)
@@ -333,19 +337,19 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
     <div className="app">
       <nav className="topbar">
         <span className="brand">Світло</span>
-        <button onClick={() => setDialog({ kind: 'themes' })}><Palette size={17} />Теми</button>
+        <button onClick={() => setDialog({ kind: 'themes' })}><Palette size={17} />{t('main.themes')}</button>
         <button onClick={() => setDialog({ kind: 'timer' })}>
-          <AlarmClock size={17} />Таймер
+          <AlarmClock size={17} />{t('main.timer')}
           {(live.timer.running || live.timer.accumulatedMs > 0) && <span className="mini-timer"><TimerText timer={live.timer} /></span>}
         </button>
-        <button onClick={() => setDialog({ kind: 'alert' })}><Megaphone size={17} />Повідомлення</button>
-        <button className="end" onClick={() => setDialog({ kind: 'outputs' })}><MonitorUp size={17} />Екрани</button>
-        <button onClick={() => setDialog({ kind: 'settings' })}><Gear size={17} />Налаштування</button>
+        <button onClick={() => setDialog({ kind: 'alert' })}><Megaphone size={17} />{t('main.message')}</button>
+        <button className="end" onClick={() => setDialog({ kind: 'outputs' })}><MonitorUp size={17} />{t('main.screens')}</button>
+        <button onClick={() => setDialog({ kind: 'settings' })}><Gear size={17} />{t('main.settings')}</button>
       </nav>
 
       <aside className="library">
         <div className="tabs" role="tablist">
-          {TABS.map(([id, label, Icon]) => (
+          {tabs().map(([id, label, Icon]) => (
             <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}><Icon size={18} />{label}</button>
           ))}
         </div>
@@ -363,62 +367,62 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
           <>
             <header className="deck-head">
               <div><h1>{deck.title}</h1><p>{deck.subtitle}</p></div>
-              {song && <button onClick={() => setDialog({ kind: 'song', song })}><Pencil size={16} />Редагувати</button>}
+              {song && <button onClick={() => setDialog({ kind: 'song', song })}><Pencil size={16} />{t('main.edit')}</button>}
               {open?.kind === 'bible' && open.from !== null && (open.to ?? open.from) > open.from && (
                 <Segmented
-                  label="Вибрані вірші"
+                  label={t('main.selectedVerses')}
                   value={open.together ? 'together' : 'single'}
                   onChange={(v) => setOpen({ ...open, together: v === 'together' }, planId ?? undefined)}
-                  options={[['single', 'По віршу'], ['together', 'Разом']]}
+                  options={[['single', t('main.oneByOne')], ['together', t('main.together')]]}
                 />
               )}
-              {open?.kind === 'deck' && <button onClick={() => setDialog({ kind: 'deck', deck: lib.decks.find((d) => d.id === open.deckId)! })}><Pencil size={16} />Редагувати</button>}
-              {open?.kind === 'media' && <button onClick={() => void deleteMedia(open.mediaId)}><Trash2 size={16} />Видалити</button>}
-              {open?.kind !== 'text' && <button onClick={addToPlan}><Plus size={16} />До плану</button>}
+              {open?.kind === 'deck' && <button onClick={() => setDialog({ kind: 'deck', deck: lib.decks.find((d) => d.id === open.deckId)! })}><Pencil size={16} />{t('main.edit')}</button>}
+              {open?.kind === 'media' && <button onClick={() => void deleteMedia(open.mediaId)}><Trash2 size={16} />{t('main.delete')}</button>}
+              {open?.kind !== 'text' && <button onClick={addToPlan}><Plus size={16} />{t('main.addToPlan')}</button>}
             </header>
             <div className={`grid ${open?.kind === 'media' ? 'single' : ''}`} ref={grid}>
-              {deck.slides.length === 0 && <Empty title="Тут немає тексту"><p>{open?.kind === 'bible' ? 'Такого розділу немає в цьому перекладі.' : 'Додайте текст, щоб з’явилися слайди.'}</p></Empty>}
+              {deck.slides.length === 0 && <Empty title={t('main.noTextHere')}><p>{open?.kind === 'bible' ? t('main.thisTranslationDoesNotHave2') : t('main.addSomeTextAndThe')}</p></Empty>}
               {deck.slides.map((s, i) => (
                 <button
                   key={s.key}
                   data-key={s.key}
                   className={`slide ${live.key === s.key ? 'live' : ''} ${inRange(s) ? 'in-range' : ''}`}
-                  aria-label={`${s.label || deck.title}: показати`}
+                  aria-label={t('main.show', { p0: s.label || deck.title })}
                   aria-current={live.key === s.key}
-                  title={s.verses ? 'Shift і натискання: вибрати кілька віршів' : undefined}
+                  title={s.verses ? t('main.shiftClickToSelectSeveral') : undefined}
                   onClick={(e) => (e.shiftKey && s.verses ? extend(s) : !lib.settings.safeMode && show(i))}
                   onDoubleClick={() => lib.settings.safeMode && show(i)}
                 >
                   <span className="thumb"><Thumb slide={s.slide} /></span>
-                  <span className="slide-label">{s.label || (deck.slides.length > 1 ? i + 1 : '')}{live.key === s.key && <em>На екрані</em>}</span>
+                  <span className="slide-label">{s.label || (deck.slides.length > 1 ? i + 1 : '')}{live.key === s.key && <em>{t('main.live')}</em>}</span>
                 </button>
               ))}
             </div>
           </>
         ) : (
-          !loading && <Empty title="Виберіть пісню, вірш або файл"><p>Слайди з’являться тут. Натисніть слайд, щоб показати його залі.</p></Empty>
+          !loading && <Empty title={t('main.chooseASongVerseOr')}><p>{t('main.slidesAppearHereClickA')}</p></Empty>
         )}
       </main>
 
       <aside className="monitor">
         <div className="monitor-head">
-          <h2>Зараз на екрані</h2>
-          <button className={`status ${isOut ? 'on' : ''}`} onClick={() => setDialog({ kind: 'outputs' })}>{isOut ? 'Вивід увімкнено' : 'Вивід вимкнено'}</button>
+          <h2>{t('main.onScreenNow')}</h2>
+          <button className={`status ${isOut ? 'on' : ''}`} onClick={() => setDialog({ kind: 'outputs' })}>{isOut ? t('main.outputOn') : t('main.outputOff')}</button>
         </div>
         <div className={`thumb big ${live.slide && !live.black && !live.blackout ? 'live' : ''}`}><LiveView live={live} sound={false} /></div>
         <div className="controls">
-          <button aria-pressed={live.black} className="black-btn" onClick={black}>Чорний<kbd>B</kbd></button>
-          <button disabled={!live.slide} title="Прибирає текст, фон лишається (C або F2)" onClick={clear}>Прибрати<kbd>C</kbd></button>
-          <button aria-pressed={live.blackout} className="blackout" title="Гасить усі екрани, разом зі сценою" onClick={blackout}>Погасити всі екрани<kbd>{MOD}⇧B</kbd></button>
+          <button aria-pressed={live.black} className="black-btn" onClick={black}>{t('main.black')}<kbd>B</kbd></button>
+          <button disabled={!live.slide} title={t('main.removesTheTextTheBackground')} onClick={clear}>{t('main.clear')}<kbd>C</kbd></button>
+          <button aria-pressed={live.blackout} className="blackout" title={t('main.turnsEveryScreenBlackIncluding')} onClick={blackout}>{t('main.blackOutAllScreens')}<kbd>{MOD}⇧B</kbd></button>
         </div>
         {live.alert && (
           <div className="active-alert">
             <span>{live.alert.text}</span>
-            <button className="icon" aria-label="Прибрати повідомлення" onClick={() => update({ alert: null })}><X size={16} /></button>
+            <button className="icon" aria-label={t('main.removeTheMessage')} onClick={() => update({ alert: null })}><X size={16} /></button>
           </div>
         )}
         <ListeningPanel state={listening} settings={lib.settings} openSettings={() => setDialog({ kind: 'speech' })} onShow={showDetection} onOpen={(d) => { setTab('bible'); setOpen(toOpen(d)) }} />
-        <h2>Далі</h2>
+        <h2>{t('main.next')}</h2>
         <div className="thumb big next">{live.next && <Thumb slide={live.next} />}</div>
       </aside>
 
@@ -433,14 +437,16 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
       {dialog?.kind === 'deck' && <SlideEditor deck={dialog.deck} media={lib.media} onSave={saveDeck} onDelete={lib.decks.some((d) => d.id === dialog.deck.id) ? deleteDeck : null} onImport={importMedia} onClose={close} />}
       {dialog?.kind === 'import' && <ImportDialog scan={dialog.scan} commit={commitImport} onClose={close} />}
       {dialog?.kind === 'translations' && <TranslationsDialog translations={translations} add={() => void importFrom('bible')} remove={(t) => void removeTranslation(t)} onClose={close} />}
-      {notice && !error && <div className="toast info" role="status"><span>{notice}</span><button className="icon" aria-label="Закрити" onClick={() => setNotice('')}><X size={16} /></button></div>}
-      {error && <div className="toast" role="alert"><span>{error}</span><button className="icon" aria-label="Закрити" onClick={() => setError('')}><X size={16} /></button></div>}
+      {notice && !error && <div className="toast info" role="status"><span>{notice}</span><button className="icon" aria-label={t('main.close')} onClick={() => setNotice('')}><X size={16} /></button></div>}
+      {error && <div className="toast" role="alert"><span>{error}</span><button className="icon" aria-label={t('main.close')} onClick={() => setError('')}><X size={16} /></button></div>}
     </div>
   )
 }
 
-void Promise.all([window.svitlo.loadLibrary(), window.svitlo.getLive(), window.svitlo.getOutputs()]).then(([lib, live, outputs]) =>
+void Promise.all([window.svitlo.loadLibrary(), window.svitlo.getLive(), window.svitlo.getOutputs()]).then(([lib, live, outputs]) => {
+  setLang(lib.settings.lang)
+  document.documentElement.lang = lib.settings.lang
   createRoot(document.getElementById('root')!).render(
     <CrashGuard><App initial={lib} initialLive={live} initialOutputs={outputs} /></CrashGuard>
   )
-)
+})

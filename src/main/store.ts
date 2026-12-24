@@ -2,6 +2,7 @@ import { existsSync, readFileSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import { writeSafe } from './files'
 import { defaultLibrary } from '../shared/defaults'
+import { t } from '../shared/i18n'
 import type { Library } from '../shared/types'
 
 type Key = keyof Library
@@ -13,9 +14,9 @@ const FILES: Record<string, Key[]> = {
 }
 
 function check(raw: any): Partial<Library> {
-  if (!raw || typeof raw !== 'object') throw new Error('Пошкоджений файл')
+  if (!raw || typeof raw !== 'object') throw new Error(t('store.damaged'))
   for (const [k, v] of Object.entries(raw)) {
-    if (k in defaultLibrary && (k === 'settings') === Array.isArray(v)) throw new Error(`Пошкоджене поле ${k}`)
+    if (k in defaultLibrary && (k === 'settings') === Array.isArray(v)) throw new Error(t('store.damagedField', { p0: k }))
   }
   return raw
 }

@@ -1,6 +1,7 @@
+import { getLang, t } from '../../shared/i18n'
 import { ChevronLeft, ChevronRight, FileUp, LibraryBig as Library2, Plus, StickyNote, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { BOOKS, formatRef, parseRef } from '../../shared/bible'
+import { BOOKS, bookName, bookShort, formatRef, parseRef } from '../../shared/bible'
 import { normalize } from '../../shared/text'
 import type { BibleHit, CustomDeck, Library, PlanItem, Song, TranslationInfo } from '../../shared/types'
 import { planTitle, type Open } from './deck'
@@ -23,7 +24,9 @@ const order = new Intl.Collator('uk', { numeric: true })
 /** Більше рядків список показує помітно повільніше */
 const LIMIT = 200
 
-const KIND = { song: 'Пісня', bible: 'Біблія', media: 'Медіа', text: 'Текст', deck: 'Слайди' }
+const kinds = () => ({ song: t('library.song'), bible: t('main.bible'), media: t('main.media'), text: t('library.text'), deck: t('main.slides') })
+
+const optionName = (x: TranslationInfo): string => (getLang() === 'en' ? x.nameEn : x.name)
 
 export function PlanTab({ lib, save, setOpen, planId, editText }: Props & {
   planId: string | null
@@ -40,19 +43,19 @@ export function PlanTab({ lib, save, setOpen, planId, editText }: Props & {
   return (
     <>
       <div className="tools">
-        <button onClick={() => editText(null)}><StickyNote size={16} />Додати текст</button>
+        <button onClick={() => editText(null)}><StickyNote size={16} />{t('library.addText')}</button>
         {lib.plan.length > 0 && (
           <button
             className="quiet end"
-            onClick={async () => (await window.svitlo.confirm('Прибрати все з плану? Пісні та файли залишаться в бібліотеці.', 'Прибрати')) && save({ plan: [] })}
+            onClick={async () => (await window.svitlo.confirm(t('library.removeEverythingFromThePlan'), t('main.clear'))) && save({ plan: [] })}
           >
-            Очистити
+            {t('library.emptyThePlan')}
           </button>
         )}
       </div>
       {lib.plan.length === 0 && (
-        <Empty title="План порожній">
-          <p>Відкрийте пісню, вірш або файл і натисніть «До плану». Порядок можна змінити перетягуванням.</p>
+        <Empty title={t('library.thePlanIsEmpty')}>
+          <p>{t('library.openASongVerseOr')}</p>
         </Empty>
       )}
       <ol className="list plan">
@@ -77,11 +80,11 @@ export function PlanTab({ lib, save, setOpen, planId, editText }: Props & {
               }}
             >
               <b>{planTitle(lib, item)}</b>
-              <small>{KIND[item.kind]}</small>
+              <small>{kinds()[item.kind]}</small>
             </button>
             <button
               className="icon"
-              aria-label={`Прибрати з плану: ${planTitle(lib, item)}`}
+              aria-label={t('library.removeFromPlan', { p0: planTitle(lib, item) })}
               onClick={() => save({ plan: lib.plan.filter((p) => p.id !== item.id) })}
             >
               <Trash2 size={15} />
@@ -111,18 +114,18 @@ export function SongsTab({ lib, open, setOpen, editSong, importFrom }: Props & {
   const found = q ? index.filter((s) => s.song.number === q || s.all.includes(q)).sort((a, b) => rank(a) - rank(b)) : index
   return (
     <>
-      <input type="search" placeholder="Номер, назва або слова пісні" aria-label="Пошук пісень" value={query} onChange={(e) => setQuery(e.target.value)} />
+      <input type="search" placeholder={t('library.searchSongsOrLyrics')} aria-label={t('library.searchSongs')} value={query} onChange={(e) => setQuery(e.target.value)} />
       <div className="tools">
-        <button onClick={() => editSong(null)}><Plus size={16} />Нова пісня</button>
-        <button className="quiet end" title="Пісенники VisioBible .vbm, архів .zip із даними або тексти .txt" onClick={() => importFrom('songs')}><FileUp size={16} />Імпорт</button>
+        <button onClick={() => editSong(null)}><Plus size={16} />{t('library.newSong')}</button>
+        <button className="quiet end" title={t('library.visiobibleVbmSongbooksAZip')} onClick={() => importFrom('songs')}><FileUp size={16} />{t('library.import')}</button>
       </div>
       {books.length > 0 && (
-        <select aria-label="Пісенник" value={book} onChange={(e) => setBook(e.target.value)}>
-          <option value="">Усі пісенники</option>
+        <select aria-label={t('library.songbook')} value={book} onChange={(e) => setBook(e.target.value)}>
+          <option value="">{t('library.allSongbooks')}</option>
           {books.map((b) => <option key={b} value={b}>{b}</option>)}
         </select>
       )}
-      {found.length === 0 && <Empty title={q ? 'Нічого не знайдено' : 'Пісень ще немає'} />}
+      {found.length === 0 && <Empty title={q ? t('library.nothingFound') : t('library.noSongsYet')} />}
       <ul className="list">
         {found.slice(0, LIMIT).map(({ song }) => (
           <li key={song.id} className={open?.kind === 'song' && open.songId === song.id ? 'selected' : ''}>
@@ -132,7 +135,7 @@ export function SongsTab({ lib, open, setOpen, editSong, importFrom }: Props & {
             </button>
           </li>
         ))}
-        {found.length > LIMIT && <li className="hint more">Показано {LIMIT} з {found.length}. Введіть номер або слова, щоб звузити.</li>}
+        {found.length > LIMIT && <li className="hint more">{t('library.showingOfTypeANumber', { p0: LIMIT, p1: found.length })}</li>}
       </ul>
     </>
   )
@@ -167,38 +170,36 @@ export function BibleTab({ lib, save, open, setOpen, fail, translations, manage 
   return (
     <>
       <form onSubmit={(e) => { e.preventDefault(); if (ref) go(ref.book, ref.chapter, ref.from, ref.to) }}>
-        <input type="search" placeholder="Ів 3:16 або слова вірша" aria-label="Пошук у Біблії" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <input type="search" placeholder={t('library.john316OrWords')} aria-label={t('library.searchTheBible')} value={query} onChange={(e) => setQuery(e.target.value)} />
       </form>
       {ref && (
-        <button className="suggest" onClick={() => go(ref.book, ref.chapter, ref.from, ref.to)}>
-          Відкрити {formatRef(ref.book, ref.chapter, ref.from, ref.to)}
-        </button>
+        <button className="suggest" onClick={() => go(ref.book, ref.chapter, ref.from, ref.to)}>{t('library.open', { p0: formatRef(ref.book, ref.chapter, ref.from, ref.to) })}</button>
       )}
       <div className="tools">
         <select
-          aria-label="Переклад"
+          aria-label={t('library.translation')}
           value={translation}
           onChange={(e) => {
             save({ settings: { ...lib.settings, translation: e.target.value } })
             if (at) setOpen({ ...at, translation: e.target.value })
           }}
         >
-          {translations.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          {translations.map((t) => <option key={t.id} value={t.id}>{optionName(t)}</option>)}
         </select>
-        <button className="icon" aria-label="Керувати перекладами" title="Керувати перекладами" onClick={manage}><Library2 size={16} /></button>
+        <button className="icon" aria-label={t('library.manageTranslations')} title={t('library.manageTranslations')} onClick={manage}><Library2 size={16} /></button>
       </div>
       <select
-        aria-label="Другий переклад"
+        aria-label={t('library.secondTranslation')}
         value={lib.settings.secondTranslation ?? ''}
         onChange={(e) => save({ settings: { ...lib.settings, secondTranslation: e.target.value || null } })}
       >
-        <option value="">Без другого перекладу</option>
-        {translations.filter((t) => t.id !== translation).map((t) => <option key={t.id} value={t.id}>+ {t.name}</option>)}
+        <option value="">{t('library.noSecondTranslation')}</option>
+        {translations.filter((t) => t.id !== translation).map((t) => <option key={t.id} value={t.id}>+ {optionName(t)}</option>)}
       </select>
-      <Segmented label="Перегляд" value={history ? 'history' : 'books'} onChange={(v) => setHistory(v === 'history')} options={[['books', 'Книги'], ['history', 'Історія показу']]} />
+      <Segmented label={t('library.view')} value={history ? 'history' : 'books'} onChange={(v) => setHistory(v === 'history')} options={[['books', t('library.books')], ['history', t('library.showHistory')]]} />
       {hits ? (
         <>
-          {hits.length === 0 && <Empty title="Нічого не знайдено"><p>Спробуйте інше слово або початок слова.</p></Empty>}
+          {hits.length === 0 && <Empty title={t('library.nothingFound')}><p>{t('library.tryAnotherWordOrThe')}</p></Empty>}
           <ul className="list">
             {hits.map((h) => (
               <li key={`${h.book}:${h.chapter}:${h.verse}`}>
@@ -217,28 +218,28 @@ export function BibleTab({ lib, save, open, setOpen, fail, translations, manage 
               <li key={h.id}>
                 <button className="row" onClick={() => setOpen(h.open)}>
                   <b>{h.title}</b>
-                  <small>{new Date(h.at).toLocaleString('uk', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}</small>
+                  <small>{new Date(h.at).toLocaleString(getLang(), { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}</small>
                 </button>
               </li>
             ))}
           </ul>
         ) : (
-          <Empty title="Ще нічого не показували" />
+          <Empty title={t('library.nothingHasBeenShownYet')} />
         )
       ) : (
         <div className="books">
           {BOOKS.map((b, i) => (
-            <button key={b.name} title={b.name} aria-label={b.name} aria-pressed={at?.book === i} className={i === 39 ? 'nt' : ''} onClick={() => go(i, 1)}>
-              {b.short}
+            <button key={b.name} title={bookName(i)} aria-label={bookName(i)} aria-pressed={at?.book === i} className={i === 39 ? 'nt' : ''} onClick={() => go(i, 1)}>
+              {bookShort(i)}
             </button>
           ))}
         </div>
       )}
       {at && !hits && (
         <div className="chapter">
-          <button className="icon" aria-label="Попередній розділ" disabled={at.chapter <= 1} onClick={() => go(at.book, at.chapter - 1)}><ChevronLeft size={18} /></button>
-          <span>{BOOKS[at.book].name}, розділ {at.chapter}</span>
-          <button className="icon" aria-label="Наступний розділ" onClick={() => go(at.book, at.chapter + 1)}><ChevronRight size={18} /></button>
+          <button className="icon" aria-label={t('library.previousChapter')} disabled={at.chapter <= 1} onClick={() => go(at.book, at.chapter - 1)}><ChevronLeft size={18} /></button>
+          <span>{t('library.chapter', { p0: bookName(at.book), p1: at.chapter })}</span>
+          <button className="icon" aria-label={t('library.nextChapter')} onClick={() => go(at.book, at.chapter + 1)}><ChevronRight size={18} /></button>
         </div>
       )}
     </>
@@ -248,14 +249,14 @@ export function BibleTab({ lib, save, open, setOpen, fail, translations, manage 
 export function DecksTab({ lib, open, setOpen, edit }: Props & { edit: (d: CustomDeck | null) => void }) {
   return (
     <>
-      <div className="tools"><button onClick={() => edit(null)}><Plus size={16} />Нові слайди</button></div>
-      {lib.decks.length === 0 && <Empty title="Власних слайдів ще немає"><p>Створіть слайди з текстом, фото, відео та фігурами: для проповіді, оголошень чи привітань.</p></Empty>}
+      <div className="tools"><button onClick={() => edit(null)}><Plus size={16} />{t('library.newSlides')}</button></div>
+      {lib.decks.length === 0 && <Empty title={t('library.noCustomSlidesYet')}><p>{t('library.createSlidesWithTextPhotos')}</p></Empty>}
       <ul className="list">
         {lib.decks.map((d) => (
           <li key={d.id} className={open?.kind === 'deck' && open.deckId === d.id ? 'selected' : ''}>
             <button className="row" onClick={() => setOpen({ kind: 'deck', deckId: d.id })} onDoubleClick={() => edit(d)}>
               <b>{d.title}</b>
-              <small>Слайдів: {d.slides.length}</small>
+              <small>{t('library.slides', { p0: d.slides.length })}</small>
             </button>
           </li>
         ))}
@@ -278,10 +279,10 @@ export function MediaTab({ lib, save, open, setOpen, fail }: Props) {
   return (
     <>
       <div className="tools">
-        <button onClick={() => void add()}><FileUp size={16} />Додати файли</button>
+        <button onClick={() => void add()}><FileUp size={16} />{t('library.addFiles')}</button>
       </div>
       {lib.media.length === 0 && (
-        <Empty title="Файлів ще немає"><p>Додайте зображення або відео. Їх можна показати на весь екран або зробити фоном у темі.</p></Empty>
+        <Empty title={t('library.noFilesYet')}><p>{t('library.addImagesOrVideosShow')}</p></Empty>
       )}
       <ul className="media">
         {lib.media.map((m) => (

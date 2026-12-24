@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { DatabaseSync } from 'node:sqlite'
 import { BOOKS } from '../../shared/bible'
 import { normalize } from '../../shared/text'
@@ -43,7 +44,7 @@ const emptyBooks = (): string[][][] => BOOKS.map(() => [])
 /** Доповнює пропуски: книги без тексту лишаються порожніми, вірші без тексту стають порожнім рядком. */
 function finish(books: string[][][], name: string, short: string, lang: string): ParsedBible {
   const full = books.map((b) => Array.from(b, (c) => Array.from(c ?? [], (v) => v ?? '')))
-  if (!full.some((b) => b.some((c) => c.some(Boolean)))) throw new Error('у модулі не знайдено віршів')
+  if (!full.some((b) => b.some((c) => c.some(Boolean)))) throw new Error(t('bibles.noVersesFoundInThe'))
   return { name, short: (short || name).slice(0, 14), lang, books: full }
 }
 
@@ -69,8 +70,8 @@ export function readBibleQuote(files: Files, iniName: string): ParsedBible {
     else if (key === 'chapterqty' && book) book.chapters = Number(m[2]) || 0
     else meta[key] ??= m[2]
   }
-  if (/^n/i.test(meta.bible ?? '')) throw new Error('це не Біблія, а інший модуль BibleQuote')
-  if (!meta.chaptersign || !meta.versesign) throw new Error('у bibleqt.ini немає позначок розділів і віршів')
+  if (/^n/i.test(meta.bible ?? '')) throw new Error(t('bibles.thisIsNotABible'))
+  if (!meta.chaptersign || !meta.versesign) throw new Error(t('bibles.bibleqtIniHasNoChapter'))
 
   const base = iniName.slice(0, iniName.length - 'bibleqt.ini'.length)
   const byLower = new Map(files.names.map((n) => [n.toLowerCase(), n]))
@@ -94,7 +95,7 @@ export function readBibleQuote(files: Files, iniName: string): ParsedBible {
       }
     })
   }
-  const name = meta.biblename || 'Переклад'
+  const name = meta.biblename || t('library.translation')
   return finish(books, name, meta.bibleshortname ?? '', 'uk')
 }
 
@@ -129,7 +130,7 @@ export function readMyBible(path: string, fallback: string): ParsedBible {
   const db = new DatabaseSync(path, { readOnly: true })
   try {
     const has = db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'verses'").get()
-    if (!has) throw new Error('це не переклад MyBible')
+    if (!has) throw new Error(t('bibles.thisIsNotAMybible'))
     const info: Record<string, string> = {}
     for (const r of db.prepare('SELECT name, value FROM info').all()) info[String(r.name)] = String(r.value ?? '')
     const books = emptyBooks()

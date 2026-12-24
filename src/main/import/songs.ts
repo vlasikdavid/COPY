@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { inflateSync } from 'node:zlib'
 import { reflow } from '../../shared/text'
 import type { ImportedSong } from '../../shared/types'
@@ -14,7 +15,7 @@ class Reader {
   }
   str(): string {
     const end = this.at + 2 + this.b.readUInt16LE(this.at) * 2
-    if (end > this.b.length) throw new RangeError('рядок виходить за межі файлу')
+    if (end > this.b.length) throw new RangeError(t('songs.aStringRunsPastThe'))
     const s = this.b.toString('utf16le', this.at + 2, end)
     this.at = end
     return s
@@ -34,7 +35,7 @@ function unpack(data: Buffer): Buffer {
       // Не той байт 0x78, шукаємо далі.
     }
   }
-  throw new Error('не вдалося розпакувати вміст')
+  throw new Error(t('songs.couldNotUnpackTheContents'))
 }
 
 const tidy = (s: string): string =>
@@ -90,7 +91,7 @@ export function readJsonSongs(data: any): ImportedSong[] {
 
 /** Пісенник VisioBible (.vbm). */
 export function readVbm(data: Buffer): ImportedSong[] {
-  if (data.length < 36 || data.toString('latin1', 0, 16) !== MAGIC) throw new Error('це не модуль VisioBible')
+  if (data.length < 36 || data.toString('latin1', 0, 16) !== MAGIC) throw new Error(t('songs.thisIsNotAVisiobible'))
   try {
     const r = new Reader(unpack(data))
     const book = cyrillicTitle(r.str())
@@ -115,7 +116,7 @@ export function readVbm(data: Buffer): ImportedSong[] {
     }
     return songs
   } catch (e) {
-    if (e instanceof RangeError) throw new Error('невідома будова пісенника', { cause: e })
+    if (e instanceof RangeError) throw new Error(t('songs.unknownSongbookStructure'), { cause: e })
     throw e
   }
 }

@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n'
 import { X } from 'lucide-react'
 import { Component, useEffect, useRef, type ReactNode } from 'react'
 
@@ -17,9 +18,9 @@ export class CrashGuard extends Component<{ children: ReactNode }, { failed: boo
     if (!this.state.failed) return this.props.children
     return (
       <div className="empty" style={{ paddingTop: '30vh' }}>
-        <strong>Пульт зупинився через помилку</strong>
-        <p>Те, що на екрані зали, залишилося.</p>
-        <button className="primary" onClick={() => location.reload()}>Перезапустити пульт</button>
+        <strong>{t('ui.theOperatorWindowStoppedBecause')}</strong>
+        <p>{t('ui.whatIsOnTheHall')}</p>
+        <button className="primary" onClick={() => location.reload()}>{t('ui.restartTheOperatorWindow')}</button>
       </div>
     )
   }
@@ -41,7 +42,7 @@ export function Modal({ title, onClose, children, footer, wide, full }: {
     <dialog ref={ref} className={full ? 'full-size' : wide ? 'wide' : ''} onCancel={(e) => { e.preventDefault(); onClose() }} aria-label={title}>
       <header>
         <h2>{title}</h2>
-        <button className="icon" onClick={onClose} aria-label="Закрити"><X size={18} /></button>
+        <button className="icon" onClick={onClose} aria-label={t('main.close')}><X size={18} /></button>
       </header>
       <div className="dialog-body">{children}</div>
       {footer && <footer>{footer}</footer>}

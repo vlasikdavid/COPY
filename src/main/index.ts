@@ -1,3 +1,4 @@
+import { onLangChange, setLang, t } from '../shared/i18n'
 import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -27,16 +28,38 @@ function load(win: BrowserWindow, page: 'index' | 'output', role?: OutputRole): 
   else void win.loadFile(join(__dirname, `../renderer/${page}.html`), role ? { hash: role } : undefined)
 }
 
+function buildMenu(): void {
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate([
+      ...(process.platform === 'darwin' ? [{ role: 'appMenu' as const }] : []),
+      { role: 'editMenu', label: t('app.edit') },
+      {
+        label: t('app.viewMenu'),
+        submenu: [
+          { role: 'zoomIn', label: t('app.zoomIn') },
+          { role: 'zoomOut', label: t('app.zoomOut') },
+          { role: 'resetZoom', label: t('app.actualSize') },
+          { role: 'togglefullscreen', label: t('app.fullScreen') }
+        ]
+      },
+      { role: 'windowMenu', label: t('app.window') }
+    ])
+  )
+}
+
 function start(): void {
   const userData = app.getPath('userData')
   const mediaDir = join(userData, 'media')
   const notices: string[] = []
   const moved = migrate(userData)
-  if (moved?.from.length) notices.push(`Дані зі старої теки перенесено. Пісень: ${moved.songs}, перекладів: ${moved.bibles}.`)
-  if (moved?.errors.length) notices.push(`Не вдалося перенести дані зі старої теки. ${moved.errors.join('; ')}`)
+  if (moved?.from.length) notices.push(t('app.dataFromTheOldFolder', { p0: moved.songs, p1: moved.bibles }))
+  if (moved?.errors.length) notices.push(t('app.couldNotMoveDataFrom', { p0: moved.errors.join('; ') }))
   const store = new Store(userData)
-  if (store.recovered) notices.push(`Повернуто пісні з резервної копії: ${store.recovered}.`)
-  store.settle().catch((e) => notices.push(`Не вдалося зберегти пісні. ${e instanceof Error ? e.message : e}`))
+  if (store.recovered) notices.push(t('app.songsRestoredFromTheBackup', { p0: store.recovered }))
+  setLang(store.data.settings.lang)
+  buildMenu()
+  onLangChange(buildMenu)
+  store.settle().catch((e) => notices.push(t('app.couldNotSaveTheSongs', { p0: e instanceof Error ? e.message : e })))
   /** Прочитане під час перегляду чекає тут на підтвердження оператора. */
   const scanned = new Map<string, { songs?: ImportedSong[]; bible?: Omit<BibleFile, 'id'> }>()
   const bibles = new Bibles(
@@ -111,7 +134,7 @@ function start(): void {
   ipcMain.handle('speech:start', async () => {
     const fake = app.commandLine.hasSwitch('use-fake-device-for-media-stream')
     if (process.platform === 'darwin' && !fake && !(await systemPreferences.askForMediaAccess('microphone'))) {
-      throw new Error('macOS не дозволяє слухати мікрофон. Увімкніть «Світло» в «Системні параметри → Приватність і безпека → Мікрофон».')
+      throw new Error(t('app.macosDoesNotAllowListening'))
     }
     return speech.start()
   })
@@ -131,15 +154,16 @@ function start(): void {
   ipcMain.handle('library:save', async (_e, patch: Partial<Library>) => {
     // Список екранів веде головний процес, інтерфейс не має його перезаписувати.
     if (patch.settings) patch.settings = { ...patch.settings, outputs: store.data.settings.outputs }
+    if (patch.settings) setLang(patch.settings.lang)
     await store.save(patch)
     if (patch.settings) await obs.set(patch.settings.obs, patch.settings.obsPort)
   })
   ipcMain.handle('modules:scan', async (_e, source: 'songs' | 'bible' | 'folder'): Promise<ImportScan | null> => {
     let paths: string[] = []
-    if (source === 'songs') paths = await pick('Пісні та пісенники', ['vbm', 'txt', 'zip', 'json'], true)
-    else if (source === 'bible') paths = await pick('Переклади Біблії', ['sqlite3', 'SQLite3', 'zip', 'ini', 'json'], true)
+    if (source === 'songs') paths = await pick(t('app.songsAndSongbooks'), ['vbm', 'txt', 'zip', 'json'], true)
+    else if (source === 'bible') paths = await pick(t('dialogs.bibleTranslations'), ['sqlite3', 'SQLite3', 'zip', 'ini', 'json'], true)
     else if (operator) {
-      const r = await dialog.showOpenDialog(operator, { properties: ['openDirectory'], message: 'Виберіть теку VisioBible або її теку Modules' })
+      const r = await dialog.showOpenDialog(operator, { properties: ['openDirectory'], message: t('app.chooseTheVisiobibleFolderOr') })
       paths = r.canceled ? [] : r.filePaths
     }
     if (!paths.length) return null
@@ -170,7 +194,7 @@ function start(): void {
   ipcMain.handle('bible:remove', (_e, id: string) => bibles.remove(id))
   ipcMain.handle('media:import', async () => {
     const out: MediaItem[] = []
-    for (const f of await pick('Зображення та відео', MEDIA_EXTENSIONS, true)) out.push(await importFile(mediaDir, f))
+    for (const f of await pick(t('app.imagesAndVideos'), MEDIA_EXTENSIONS, true)) out.push(await importFile(mediaDir, f))
     return out
   })
   ipcMain.handle('media:delete', (_e, file: string) => removeFile(mediaDir, file))
@@ -183,7 +207,7 @@ function start(): void {
   ipcMain.handle('confirm', async (_e, message: string, action: string) => {
     if (!operator) return false
     const r = await dialog.showMessageBox(operator, {
-      type: 'question', message, buttons: [action, 'Скасувати'], defaultId: 1, cancelId: 1, noLink: true
+      type: 'question', message, buttons: [action, t('dialogs.cancel')], defaultId: 1, cancelId: 1, noLink: true
     })
     return r.response === 0
   })
@@ -244,22 +268,6 @@ app.on('window-all-closed', () => {
 })
 
 if (app.requestSingleInstanceLock()) {
-  Menu.setApplicationMenu(
-    Menu.buildFromTemplate([
-      ...(process.platform === 'darwin' ? [{ role: 'appMenu' as const }] : []),
-      { role: 'editMenu', label: 'Редагування' },
-      {
-        label: 'Вигляд',
-        submenu: [
-          { role: 'zoomIn', label: 'Збільшити' },
-          { role: 'zoomOut', label: 'Зменшити' },
-          { role: 'resetZoom', label: 'Звичайний розмір' },
-          { role: 'togglefullscreen', label: 'На весь екран' }
-        ]
-      },
-      { role: 'windowMenu', label: 'Вікно' }
-    ])
-  )
   app.setAppUserModelId('ua.svitlo.app')
   void app.whenReady().then(start)
 } else {

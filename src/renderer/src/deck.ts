@@ -1,8 +1,10 @@
+import { defaultThemes } from '../../shared/defaults'
+import { t, type Key } from '../../shared/i18n'
 import { formatRef } from '../../shared/bible'
 import { splitLines, versePages } from '../../shared/paging'
 import { parseSong } from '../../shared/text'
 import type {
-  Backdrop, Background, BibleOpen, CustomDeck, CustomSlide, Library, MediaItem, PlanItem, ResolvedBackground, ResolvedElement, ResolvedTheme, Slide, Theme
+  Backdrop, Background, BibleOpen, CustomDeck, CustomSlide, Library, MediaItem, PlanItem, ResolvedBackground, ResolvedElement, ResolvedTheme, Slide, Theme, TranslationInfo
 } from '../../shared/types'
 
 /** Те, що відкрито в центрі. Елемент плану без власного id. */
@@ -75,7 +77,7 @@ function songSlides(text: string, key: string, theme: ResolvedTheme, maxLines: n
   })
 }
 
-function bibleSlides(lib: Library, open: BibleOpen, chapter: Chapter, short: string, secondShort: string): DeckSlide[] {
+function bibleSlides(lib: Library, open: BibleOpen, chapter: Chapter, main: TranslationInfo | undefined, other: TranslationInfo | undefined): DeckSlide[] {
   const { settings } = lib
   const { translation, book, from, to } = open
   const theme = themeFor(lib, null, settings.bibleThemeId)
@@ -97,10 +99,10 @@ function bibleSlides(lib: Library, open: BibleOpen, chapter: Chapter, short: str
       slide: {
         type: 'text' as const,
         text: p.text,
-        footer: `${formatRef(book, open.chapter, p.from, p.to)} · ${short}`,
+        footer: `${formatRef(book, open.chapter, p.from, p.to, main?.lang)} · ${main?.short ?? ''}`,
         theme,
         ...(p.second && second
-          ? { second: { text: p.second, footer: `${formatRef(book, second.chapter, second.verse, secondTo)} · ${secondShort}`, layout: settings.secondLayout } }
+          ? { second: { text: p.second, footer: `${formatRef(book, second.chapter, second.verse, secondTo, other?.lang)} · ${other?.short ?? ''}`, layout: settings.secondLayout } }
           : {})
       }
     }
@@ -111,7 +113,7 @@ export function deckSlides(deck: CustomDeck, media: MediaItem[]): DeckSlide[] {
   return deck.slides.map((s, i) => ({ key: `deck:${deck.id}:${s.id}`, label: String(i + 1), slide: resolveSlide(s, media) }))
 }
 
-export function buildDeck(lib: Library, open: Open, chapter: Chapter, short: string, secondShort: string): Deck | null {
+export function buildDeck(lib: Library, open: Open, chapter: Chapter, main: TranslationInfo | undefined, other: TranslationInfo | undefined): Deck | null {
   switch (open.kind) {
     case 'song': {
       const song = lib.songs.find((s) => s.id === open.songId)
@@ -125,24 +127,24 @@ export function buildDeck(lib: Library, open: Open, chapter: Chapter, short: str
     case 'bible':
       return {
         title: formatRef(open.book, open.chapter, open.from, open.to),
-        subtitle: [short, chapter.second.length > 0 && secondShort].filter(Boolean).join(' + '),
-        slides: bibleSlides(lib, open, chapter, short, secondShort)
+        subtitle: [main?.short, chapter.second.length > 0 && other?.short].filter(Boolean).join(' + '),
+        slides: bibleSlides(lib, open, chapter, main, other)
       }
     case 'media': {
       const m = lib.media.find((x) => x.id === open.mediaId)
       if (!m) return null
       return {
         title: m.name,
-        subtitle: m.kind === 'image' ? 'Зображення' : 'Відео',
+        subtitle: m.kind === 'image' ? t('deck.image') : t('deck.video'),
         slides: [{ key: `media:${m.id}`, label: '', slide: { type: 'media', file: m.file, mediaKind: m.kind, name: m.name } }]
       }
     }
     case 'deck': {
       const d = lib.decks.find((x) => x.id === open.deckId)
-      return d ? { title: d.title, subtitle: 'Власні слайди', slides: deckSlides(d, lib.media) } : null
+      return d ? { title: d.title, subtitle: t('deck.customSlides'), slides: deckSlides(d, lib.media) } : null
     }
     case 'text':
-      return { title: open.title, subtitle: 'Текст', slides: songSlides(open.text, `text:${open.id}`, themeFor(lib, null, lib.settings.songThemeId), 0) }
+      return { title: open.title, subtitle: t('library.text'), slides: songSlides(open.text, `text:${open.id}`, themeFor(lib, null, lib.settings.songThemeId), 0) }
   }
 }
 
@@ -150,15 +152,21 @@ export function planTitle(lib: Library, item: PlanItem): string {
   switch (item.kind) {
     case 'song': {
       const s = lib.songs.find((x) => x.id === item.songId)
-      return s ? `${s.number ? `${s.number}. ` : ''}${s.title}` : 'Пісню видалено'
+      return s ? `${s.number ? `${s.number}. ` : ''}${s.title}` : t('deck.songDeleted')
     }
     case 'media':
-      return lib.media.find((m) => m.id === item.mediaId)?.name ?? 'Файл видалено'
+      return lib.media.find((m) => m.id === item.mediaId)?.name ?? t('deck.fileDeleted')
     case 'deck':
-      return lib.decks.find((d) => d.id === item.deckId)?.title ?? 'Слайди видалено'
+      return lib.decks.find((d) => d.id === item.deckId)?.title ?? t('deck.slidesDeleted')
     case 'bible':
       return formatRef(item.book, item.chapter, item.from, item.to)
     case 'text':
       return item.title
   }
+}
+
+/** Назви вбудованих тем перекладаються, доки користувач не змінив їх. */
+export function themeName(theme: Theme): string {
+  const original = defaultThemes.find((d) => d.id === theme.id)
+  return original && original.name === theme.name ? t(`theme.${theme.id}` as Key) : theme.name
 }
