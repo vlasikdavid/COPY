@@ -307,3 +307,15 @@ export class ReferenceListener {
     return found.map((f) => f.heard)
   }
 }
+
+export type VoiceCommand = 'next' | 'prev' | 'black' | 'clear'
+
+/** Лише окрема коротка фраза: «наступний слайд» посеред речення проповіді не є командою. */
+export function voiceCommand(phrase: string): VoiceCommand | null {
+  const p = normalize(phrase)
+  if (/^наступн(ий|а) (слайд|куплет)$/.test(p)) return 'next'
+  if (/^попередн(ій|я) (слайд|куплет)$/.test(p)) return 'prev'
+  if (/^чорний екран$/.test(p)) return 'black'
+  if (/^(прибери|прибрати|очисти) (текст|екран)$/.test(p)) return 'clear'
+  return null
+}

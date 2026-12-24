@@ -28,12 +28,10 @@
 }
 .slide-text {
   position: absolute;
-  inset: 6cqh 6cqw;
   display: flex;
   flex-direction: column;
   min-height: 0;
 }
-.slide-text.fill { inset: 4cqh 3.5cqw; }
 .slide-text.top, .el-text.top { justify-content: flex-start; }
 .slide-text.center, .el-text.center { justify-content: center; }
 .slide-text.bottom, .el-text.bottom { justify-content: flex-end; }
@@ -43,7 +41,7 @@
 .words {
   white-space: pre-line;
   text-wrap: balance;
-  line-height: 1.22;
+  line-height: var(--line, 1.22);
   overflow-wrap: break-word;
 }
 .whole .words { white-space: pre; }
@@ -65,9 +63,17 @@
 .enter-fade { animation: fade var(--ms) ease both; }
 .enter-slide { animation: slide var(--ms) cubic-bezier(0.2, 0.7, 0.2, 1) both; }
 .enter-zoom { animation: zoom var(--ms) cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.enter-up { animation: up var(--ms) cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.enter-zoomOut { animation: zoom-out var(--ms) cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.enter-blur { animation: blur var(--ms) ease both; }
+.enter-wipe { animation: wipe var(--ms) ease-in-out both; }
 .leave { animation: fade var(--ms) ease reverse both; }
 @keyframes fade { from { opacity: 0; } }
 @keyframes slide { from { opacity: 0; transform: translateX(6cqw); } }
+@keyframes up { from { opacity: 0; transform: translateY(8cqh); } }
+@keyframes zoom-out { from { opacity: 0; transform: scale(1.08); } }
+@keyframes blur { from { opacity: 0; filter: blur(2cqh); } }
+@keyframes wipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
 @keyframes zoom { from { opacity: 0; transform: scale(0.94); } }
 
 .black {
@@ -88,7 +94,7 @@
   font: 600 4.6cqh/1.3 'Golos Text Variable', sans-serif;
   padding: 1.8cqh 4cqw;
   text-align: center;
-  animation: fade 0.3s ease both;
+  animation: fade 0.3s ease;
 }
 .alert.card {
   left: 50%;
@@ -98,11 +104,21 @@
   translate: -50% 0;
   border-radius: 1.6cqh;
 }
+.alert.pill {
+  left: 50%;
+  right: auto;
+  width: max-content;
+  max-width: 80cqw;
+  translate: -50% 0;
+  border-radius: 20cqh;
+}
+.alert.card.at-left, .alert.pill.at-left { left: 4cqw; translate: none; }
+.alert.card.at-right, .alert.pill.at-right { left: auto; right: 4cqw; translate: none; }
 .alert.top { top: 0; }
-.alert.card.top { top: 5cqh; }
+.alert.card.top, .alert.pill.top { top: 5cqh; }
 .alert.middle { top: 50%; transform: translateY(-50%); }
 .alert.bottom { bottom: 0; }
-.alert.card.bottom { bottom: 5cqh; }
+.alert.card.bottom, .alert.pill.bottom { bottom: 5cqh; }
 .alert .run {
   display: inline-block;
   white-space: nowrap;

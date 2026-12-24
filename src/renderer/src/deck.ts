@@ -81,11 +81,12 @@ function bibleSlides(lib: Library, open: BibleOpen, chapter: Chapter, main: Tran
   const { settings } = lib
   const { translation, book, from, to } = open
   const theme = themeFor(lib, null, settings.bibleThemeId)
+  const place = (ref: string, name = ''): string => [settings.showReference && ref, settings.showTranslation && name].filter(Boolean).join(' · ')
   const range = open.together && from !== null
   const parts = chapter.verses
     .map((text, i) => ({ verse: i + 1, text, second: chapter.second[i]?.text ?? '' }))
     .filter((v) => v.text && (!range || (v.verse >= from && v.verse <= (to ?? from))))
-  const pages = versePages(parts, settings.maxChars, !!range)
+  const pages = versePages(parts, settings.maxChars, !!range, settings.verseNumbers)
   return pages.map((p) => {
     const part = pages.filter((x) => x.from === p.from && x.to === p.to)
     const at = part.indexOf(p)
@@ -99,10 +100,10 @@ function bibleSlides(lib: Library, open: BibleOpen, chapter: Chapter, main: Tran
       slide: {
         type: 'text' as const,
         text: p.text,
-        footer: `${formatRef(book, open.chapter, p.from, p.to, main?.lang)} · ${main?.short ?? ''}`,
+        footer: place(formatRef(book, open.chapter, p.from, p.to, main?.lang), main?.short),
         theme,
         ...(p.second && second
-          ? { second: { text: p.second, footer: `${formatRef(book, second.chapter, second.verse, secondTo, other?.lang)} · ${other?.short ?? ''}`, layout: settings.secondLayout } }
+          ? { second: { text: p.second, footer: place(formatRef(book, second.chapter, second.verse, secondTo, other?.lang), other?.short), layout: settings.secondLayout } }
           : {})
       }
     }
@@ -121,7 +122,11 @@ export function buildDeck(lib: Library, open: Open, chapter: Chapter, main: Tran
       return {
         title: `${song.number ? `${song.number}. ` : ''}${song.title}`,
         subtitle: [song.author, song.book].filter(Boolean).join(', '),
-        slides: songSlides(song.text, `song:${song.id}`, themeFor(lib, song.themeId, lib.settings.songThemeId), lib.settings.maxLines)
+        slides: songSlides(song.text, `song:${song.id}`, themeFor(lib, song.themeId, lib.settings.songThemeId), lib.settings.maxLines).map((s, i) =>
+          i === 0 && lib.settings.songCredits && s.slide.type === 'text'
+            ? { ...s, slide: { ...s.slide, footer: [song.title, song.author].filter(Boolean).join(' · ') } }
+            : s
+        )
       }
     }
     case 'bible':

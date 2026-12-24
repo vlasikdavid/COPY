@@ -136,7 +136,7 @@ describe('мова', () => {
 describe('відомі переклади', () => {
   it.each([
     ['UA_Ogienko', 'Огієнко', 'licensed'], ['UA_Turkonyak', 'Турконяк', 'licensed'], ['UA_Kulish', 'Куліш', 'ready'], ['UA_Homenko', 'Хоменко', 'licensed'],
-    ['UA_Gyzha', 'Гижа', 'licensed'], ["cuv'23", 'Сучасний переклад (CUV)', 'licensed'], ['RU_RST', 'РСТ, Синодальний', 'ready'], ['ubt2020', 'Турконяк 2020 (УБТ)', 'licensed']
+    ['UA_Gyzha', 'Гижа', 'licensed'], ["cuv'23", 'Сучасний переклад (CUV)', 'licensed'], ['RU_RST', 'РСТ', 'ready'], ['ubt2020', 'Турконяк 2020 (УБТ)', 'licensed']
   ])('%s', (folder, name, license) => expect(inCatalog(folder, '')).toMatchObject({ uk: name, license }))
   it('невідомий не вгадується', () => expect(inCatalog('XX_New', 'Новий текст')).toBeUndefined())
 })

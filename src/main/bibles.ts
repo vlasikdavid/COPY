@@ -130,6 +130,13 @@ export class Bibles {
     return describe({ id, ...parsed }, true)
   }
 
+  /** Файли перекладів змінено поза цим класом. */
+  forget(): void {
+    this.cache.clear()
+    this.index.clear()
+    this.quotes.clear()
+  }
+
   async remove(id: string): Promise<void> {
     if (!id.startsWith('own-')) return
     await rm(join(this.custom, `${basename(id)}.json`), { force: true })

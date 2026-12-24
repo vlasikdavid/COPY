@@ -16,7 +16,7 @@ describe('словники', () => {
     for (const k of Object.keys(uk) as (keyof typeof uk)[]) {
       expect(params(en[k]), k).toEqual(params(uk[k]))
       expect(en[k].trim() && uk[k].trim(), k).toBeTruthy()
-      if (!/Світло/.test(en[k])) expect(en[k], k).not.toMatch(/\p{Script=Cyrillic}/u)
+      if (!/Світло|“Наступний слайд”/.test(en[k])) expect(en[k], k).not.toMatch(/\p{Script=Cyrillic}/u)
     }
   })
   it('перемикання змінює рядки, назви книг і сповіщає інтерфейс', () => {

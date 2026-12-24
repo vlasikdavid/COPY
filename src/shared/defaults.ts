@@ -57,7 +57,23 @@ export const defaultSettings: Settings = {
   speechNoise: false,
   speechQuotes: true,
   obs: false,
-  obsPort: 8765
+  obsPort: 8765,
+  keys: {},
+  digits: false,
+  uiScale: 1,
+  thumbSize: 230,
+  restoreOutputs: true,
+  layout: { margin: 3.5, maxSize: 24, lineHeight: 1.22 },
+  stage: { clock: true, timer: true, next: true },
+  showReference: true,
+  showTranslation: true,
+  verseNumbers: true,
+  songCredits: false,
+  hiddenTranslations: ['kjv'],
+  speechGain: 1,
+  speechConfidence: 0.85,
+  voiceCommands: false,
+  savedAlerts: []
 }
 
 export const defaultLibrary: Library = {
@@ -133,5 +149,7 @@ export const emptyLive: LiveState = {
   alert: null,
   timer: defaultTimer,
   transition: defaultSettings.transition,
-  transitionMs: defaultSettings.transitionMs
+  transitionMs: defaultSettings.transitionMs,
+  layout: defaultSettings.layout,
+  stage: defaultSettings.stage
 }

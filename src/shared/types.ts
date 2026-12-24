@@ -1,3 +1,5 @@
+import type { KeyMap } from './keys'
+
 export interface Song {
   id: string
   title: string
@@ -29,6 +31,7 @@ export interface ScannedBook {
   name: string
   lang: string
   count: number
+  wanted: boolean
 }
 
 export interface ScannedBible extends BibleStats {
@@ -38,6 +41,7 @@ export interface ScannedBible extends BibleStats {
   nameEn: string
   lang: string
   license: License
+  wanted: boolean
   /** Такий переклад уже є: імпорт його оновить */
   exists: boolean
 }
@@ -143,7 +147,7 @@ export type PlanItem =
   | { id: string; kind: 'media'; mediaId: string }
   | { id: string; kind: 'text'; title: string; text: string }
 
-export type Transition = 'cut' | 'fade' | 'slide' | 'zoom'
+export type Transition = 'cut' | 'fade' | 'slide' | 'up' | 'zoom' | 'zoomOut' | 'blur' | 'wipe'
 export type OutputRole = 'main' | 'stage'
 
 export interface SavedOutput {
@@ -179,6 +183,44 @@ export interface Settings {
   /** Титри для OBS на http://localhost:порт */
   obs: boolean
   obsPort: number
+  /** Призначені клавіші; дії, яких тут немає, мають типові */
+  keys: KeyMap
+  /** Цифри 1–9 показують слайд із цим номером */
+  digits: boolean
+  /** Масштаб пульта */
+  uiScale: number
+  /** Ширина мініатюри слайда в пікселях */
+  thumbSize: number
+  /** Вмикати минулі екрани під час запуску */
+  restoreOutputs: boolean
+  layout: SlideLayout
+  stage: StageOptions
+  showReference: boolean
+  showTranslation: boolean
+  verseNumbers: boolean
+  /** Назва й автор на першому слайді пісні */
+  songCredits: boolean
+  /** Приховані переклади: файли лишаються, у списках їх немає */
+  hiddenTranslations: string[]
+  speechGain: number
+  /** Поріг певності для показу без підтвердження */
+  speechConfidence: number
+  voiceCommands: boolean
+  savedAlerts: Alert[]
+}
+
+export interface SlideLayout {
+  /** Поля, % ширини */
+  margin: number
+  /** Найбільший шрифт, % висоти */
+  maxSize: number
+  lineHeight: number
+}
+
+export interface StageOptions {
+  clock: boolean
+  timer: boolean
+  next: boolean
 }
 
 export interface Library {
@@ -220,13 +262,21 @@ export type Slide =
 
 export interface Alert {
   text: string
-  style: 'bar' | 'card'
+  style: 'bar' | 'card' | 'pill'
   position: 'top' | 'middle' | 'bottom'
   scroll: boolean
   textColor: string
   background: string
   /** 0: показувати, доки оператор не прибере */
   seconds: number
+  /** Для картки: де стоїть по горизонталі */
+  align?: 'left' | 'center' | 'right'
+  /** Висота шрифту, % екрана */
+  size?: number
+  opacity?: number
+  /** Швидкість рухомого рядка */
+  speed?: number
+  target?: 'all' | 'main' | 'stage'
 }
 
 export interface Timer {
@@ -258,6 +308,8 @@ export interface LiveState {
   timer: Timer
   transition: Transition
   transitionMs: number
+  layout: SlideLayout
+  stage: StageOptions
 }
 
 export interface DisplayInfo {
@@ -344,6 +396,11 @@ export interface SvitloApi {
   stopSpeech(): Promise<void>
   speechAudio(pcm: ArrayBuffer): void
   onSpeech(cb: (e: SpeechEvent) => void): () => void
+  /** Зберігає пісні, плани, налаштування і власні переклади в один файл. null: скасовано */
+  backup(): Promise<string | null>
+  /** Замінює дані вмістом копії. Поточні спершу зберігає в теку backups */
+  restore(): Promise<Library | null>
+  openDataFolder(): Promise<void>
   /** Системне вікно «Так / Скасувати» */
   confirm(message: string, action: string): Promise<boolean>
   getLive(): Promise<LiveState>

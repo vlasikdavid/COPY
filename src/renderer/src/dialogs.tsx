@@ -1,11 +1,11 @@
 import { getLang, t } from '../../shared/i18n'
-import { Copy, FolderInput, Monitor, Plus, Trash2 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { Copy, Monitor, Plus, Trash2 } from 'lucide-react'
+import { useState } from 'react'
 import { parseSong } from '../../shared/text'
 import { pauseTimer, resetTimer, startTimer } from '../../shared/timer'
-import type { Alert, Background, BibleStats, ImportResult, ImportScan, Library, License, LiveState, OutputRole, OutputsState, PlanItem, Song, Theme, Timer, TranslationInfo, Transition } from '../../shared/types'
+import type { Alert, Background, BibleStats, ImportResult, ImportScan, Library, License, LiveState, OutputRole, OutputsState, PlanItem, Song, Theme, Timer, TranslationInfo } from '../../shared/types'
 import { resolveTheme, themeName } from './deck'
-import { Thumb, TimerText } from './slides'
+import { AlertView, Thumb, TimerText } from './slides'
 import { Check, Empty, Field, Modal, Segmented } from './ui'
 
 type Save = (patch: Partial<Library>) => void
@@ -214,27 +214,47 @@ export function TimerDialog({ timer, updateLive, onClose }: { timer: Timer; upda
   )
 }
 
-export function AlertDialog({ live, updateLive, onClose }: { live: LiveState; updateLive: Update; onClose: () => void }) {
+export function AlertDialog({ live, saved, onSaved, updateLive, onClose }: {
+  live: LiveState
+  saved: Alert[]
+  onSaved: (a: Alert[]) => void
+  updateLive: Update
+  onClose: () => void
+}) {
   const [draft, setDraft] = useState<Alert>(
     live.alert ?? { text: '', style: 'bar', position: 'bottom', scroll: false, textColor: '#ffffff', background: '#b3261e', seconds: 0 }
   )
   const set = (p: Partial<Alert>): void => setDraft((d) => ({ ...d, ...p }))
+  const { size = 4.6, opacity = 1, speed = 1, align = 'center', target = 'all' } = draft
+  const text = draft.text.trim()
   return (
     <Modal
+      wide
       title={t('dialogs.messageOverTheScreen')}
       onClose={onClose}
       footer={
         <>
           {live.alert && <button className="danger" onClick={() => updateLive({ alert: null })}>{t('dialogs.removeFromScreen')}</button>}
-          <button className="primary end" disabled={!draft.text.trim()} onClick={() => { updateLive({ alert: { ...draft, text: draft.text.trim() } }); onClose() }}>{t('dialogs.show')}</button>
+          <button className="end" disabled={!text} onClick={() => onSaved([{ ...draft, text }, ...saved.filter((x) => x.text !== text)].slice(0, 30))}>{t('alert.save')}</button>
+          <button className="primary" disabled={!text} onClick={() => { updateLive({ alert: { ...draft, text } }); onClose() }}>{t('dialogs.show')}</button>
         </>
       }
     >
-      <Field label={t('main.message')}><textarea autoFocus rows={3} value={draft.text} onChange={(e) => set({ text: e.target.value })} /></Field>
-      <div className="columns">
-        <Segmented label={t('dialogs.style')} value={draft.style} onChange={(style) => set({ style, scroll: style === 'bar' && draft.scroll })} options={[['bar', t('dialogs.bar')], ['card', t('dialogs.card')]]} />
-        <Segmented label={t('dialogs.position')} value={draft.position} onChange={(position) => set({ position })} options={[['top', t('dialogs.top')], ['middle', t('dialogs.middle')], ['bottom', t('dialogs.bottom')]]} />
+      <div className="alert-form">
+        <div className="thumb big"><div className="stage"><AlertView key={`${draft.style}${draft.scroll}`} alert={{ ...draft, text: draft.text || t('main.message') }} /></div></div>
+        <Field label={t('main.message')}><textarea autoFocus rows={4} value={draft.text} onChange={(e) => set({ text: e.target.value })} /></Field>
       </div>
+      <div className="columns">
+        <Segmented label={t('dialogs.style')} value={draft.style} onChange={(style) => set({ style, scroll: style === 'bar' && draft.scroll })} options={[['bar', t('dialogs.bar')], ['card', t('dialogs.card')], ['pill', t('alert.pill')]]} />
+        <Segmented label={t('dialogs.position')} value={draft.position} onChange={(position) => set({ position })} options={[['top', t('dialogs.top')], ['middle', t('dialogs.middle')], ['bottom', t('dialogs.bottom')]]} />
+        {draft.style !== 'bar' && <Segmented label={t('alert.align')} value={align} onChange={(v) => set({ align: v })} options={[['left', t('dialogs.left')], ['center', t('dialogs.centre')], ['right', t('editor.right')]]} />}
+      </div>
+      <div className="columns">
+        <Field label={t('alert.size', { p0: size })}><input type="range" min={2.5} max={14} step={0.1} value={size} onChange={(e) => set({ size: Number(e.target.value) })} /></Field>
+        <Field label={t('alert.opacity', { p0: Math.round(opacity * 100) })}><input type="range" min={0.2} max={1} step={0.05} value={opacity} onChange={(e) => set({ opacity: Number(e.target.value) })} /></Field>
+        {draft.scroll && <Field label={t('alert.speed', { p0: speed })}><input type="range" min={0.5} max={4} step={0.5} value={speed} onChange={(e) => set({ speed: Number(e.target.value) })} /></Field>}
+      </div>
+      {draft.style === 'bar' && <Check label={t('dialogs.scrollingText')} checked={draft.scroll} onChange={(scroll) => set({ scroll })} />}
       <div className="columns">
         <Field label={t('dialogs.textColour')}><input type="color" value={draft.textColor} onChange={(e) => set({ textColor: e.target.value })} /></Field>
         <Field label={t('dialogs.backgroundColour')}><input type="color" value={draft.background} onChange={(e) => set({ background: e.target.value })} /></Field>
@@ -247,8 +267,27 @@ export function AlertDialog({ live, updateLive, onClose }: { live: LiveState; up
             <option value={300}>{t('dialogs.5Minutes')}</option>
           </select>
         </Field>
+        <Field label={t('alert.target')}>
+          <select value={target} onChange={(e) => set({ target: e.target.value as Alert['target'] })}>
+            <option value="all">{t('alert.all')}</option>
+            <option value="main">{t('dialogs.hall')}</option>
+            <option value="stage">{t('dialogs.stageTextForPresenters')}</option>
+          </select>
+        </Field>
       </div>
-      {draft.style === 'bar' && <Check label={t('dialogs.scrollingText')} checked={draft.scroll} onChange={(scroll) => set({ scroll })} />}
+      {saved.length > 0 && (
+        <div>
+          <h3>{t('alert.saved')}</h3>
+          <ul className="pick">
+            {saved.map((a) => (
+              <li key={a.text}>
+                <button className="quiet" onClick={() => setDraft(a)}>{a.text}</button>
+                <button className="icon end" aria-label={t('alert.forget', { p0: a.text })} onClick={() => onSaved(saved.filter((x) => x !== a))}><Trash2 size={15} /></button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </Modal>
   )
 }
@@ -294,125 +333,10 @@ export function OutputsDialog({ outputs, onClose }: { outputs: OutputsState; onC
   )
 }
 
-export function SettingsDialog({ lib, save, importFolder, onClose }: { lib: Library; save: Save; importFolder: () => void; onClose: () => void }) {
-  const s = lib.settings
-  const set = (p: Partial<typeof s>): void => save({ settings: { ...s, ...p } })
-  const [tab, setTab] = useState<'general' | 'screen' | 'connections' | 'keys'>('general')
-  return (
-    <Modal title={t('main.settings')} onClose={onClose}>
-      <Segmented
-        label={t('main.settings')}
-        value={tab}
-        onChange={setTab}
-        options={[['general', t('dialogs.tabGeneral')], ['screen', t('dialogs.tabScreen')], ['connections', t('dialogs.tabConnections')], ['keys', t('dialogs.tabKeys')]]}
-      />
-      {tab === 'general' && (
-        <>
-          <h3>{t('dialogs.language')}</h3>
-          <Segmented label={t('dialogs.language')} value={s.lang} onChange={(lang) => set({ lang })} options={[['uk', 'Українська'], ['en', 'English']]} />
-          <h3>{t('dialogs.control')}</h3>
-          <Check label={t('dialogs.showASlideOnlyOn')} checked={s.safeMode} onChange={(safeMode) => set({ safeMode })} />
-        </>
-      )}
-      {tab === 'screen' && (
-        <>
-          <h3>{t('dialogs.slideTransition')}</h3>
-          <Segmented<Transition> label={t('dialogs.transition')} value={s.transition} onChange={(transition) => set({ transition })} options={[['cut', t('dialogs.instant')], ['fade', t('dialogs.dissolve')], ['slide', t('dialogs.slide')], ['zoom', t('dialogs.zoom')]]} />
-          {s.transition !== 'cut' && (
-            <Field label={t('dialogs.durationS', { p0: (s.transitionMs / 1000).toFixed(1) })}><input type="range" min={100} max={2000} step={100} value={s.transitionMs} onChange={(e) => set({ transitionMs: Number(e.target.value) })} /></Field>
-          )}
-          <h3>{t('dialogs.longText')}</h3>
-          <Field label={s.maxLines ? t('dialogs.songLinesPerSlideAt', { p0: s.maxLines }) : t('dialogs.songLinesPerSlideNo')}>
-            <input type="range" min={0} max={14} value={s.maxLines} onChange={(e) => set({ maxLines: Number(e.target.value) === 1 ? 2 : Number(e.target.value) })} />
-          </Field>
-          <Field label={t('dialogs.bibleCharactersPerSlideAt', { p0: s.maxChars })}><input type="range" min={120} max={800} step={20} value={s.maxChars} onChange={(e) => set({ maxChars: Number(e.target.value) })} /></Field>
-          <h3>{t('dialogs.twoTranslationsOnASlide')}</h3>
-          <Segmented label={t('dialogs.translationLayout')} value={s.secondLayout} onChange={(secondLayout) => set({ secondLayout })} options={[['rows', t('dialogs.oneAboveTheOther')], ['columns', t('dialogs.sideBySide')]]} />
-        </>
-      )}
-      {tab === 'connections' && (
-        <>
-          <h3>{t('dialogs.movingFromVisiobible')}</h3>
-          <div className="tools"><button onClick={importFolder}><FolderInput size={16} />{t('dialogs.chooseTheVisiobibleFolder')}</button></div>
-          <p className="hint">{t('dialogs.theAppFindsSongbooksAnd')}</p>
-          <h3>{t('dialogs.obsCaptions')}</h3>
-          <Check label={t('dialogs.sendTextToObsOn')} checked={s.obs} onChange={(obs) => set({ obs })} />
-          {s.obs && (
-            <>
-              <Field label={t('dialogs.port')}><input type="number" min={1024} max={65535} defaultValue={s.obsPort} onBlur={(e) => { const p = Math.floor(Number(e.target.value)); if (p >= 1024 && p <= 65535 && p !== s.obsPort) set({ obsPort: p }) }} /></Field>
-              <p className="hint">{t('dialogs.inObsAddABrowser')} <code>http://localhost:{s.obsPort}/</code>{t('dialogs.size19201080TheBackground')} <code>?top</code>{t('dialogs.toTheAddressToPut')} <code>?plain</code>{t('dialogs.toRemoveTheBacking')}</p>
-            </>
-          )}
-        </>
-      )}
-      {tab === 'keys' && (
-          <dl className="keys">
-            <dt>{t('dialogs.orSpace')}</dt><dd>{t('dialogs.nextSlide')}</dd>
-            <dt>←</dt><dd>{t('dialogs.previousSlide')}</dd>
-            <dt>B</dt><dd>{t('dialogs.blackScreen')}</dd>
-            <dt>{t('dialogs.cOrF2')}</dt><dd>{t('dialogs.clearTheTextTheBackground')}</dd>
-            <dt>Ctrl/⌘ + Shift + B</dt><dd>{t('dialogs.blackOutAllScreens')}</dd>
-            <dt>{t('search.keys')}</dt><dd>{t('search.title')}</dd>
-          <dt>Alt + ↑ ↓</dt><dd>{t('dialogs.moveTheSelectedPlanItem')}</dd>
-          </dl>
-      )}
-    </Modal>
-  )
-}
-
-export function SpeechDialog({ lib, save, onClose }: { lib: Library; save: Save; onClose: () => void }) {
-  const s = lib.settings
-  const set = (p: Partial<typeof s>): void => save({ settings: { ...s, ...p } })
-  const [hasKey, setHasKey] = useState<boolean | null>(null)
-  const [key, setKey] = useState('')
-  const [note, setNote] = useState('')
-  const [devices, setDevices] = useState<MediaDeviceInfo[]>([])
-  useEffect(() => {
-    void window.svitlo.hasSpeechKey().then(setHasKey)
-    const list = (): void => void navigator.mediaDevices.enumerateDevices().then((d) => setDevices(d.filter((x) => x.kind === 'audioinput' && x.deviceId !== 'default')))
-    list()
-    navigator.mediaDevices.addEventListener('devicechange', list)
-    return () => navigator.mediaDevices.removeEventListener('devicechange', list)
-  }, [])
-  const store = async (value: string): Promise<void> => {
-    const { stored } = await window.svitlo.setSpeechKey(value)
-    setHasKey(!!value)
-    setKey('')
-    setNote(value ? (stored ? t('dialogs.theKeyIsSavedIn') : t('dialogs.thisSystemDoesNotSupport')) : '')
-  }
-  return (
-    <Modal title={t('dialogs.sermonListening')} onClose={onClose}>
-      <h3>{t('dialogs.whenABibleReferenceIs')}</h3>
-      <Segmented label={t('dialogs.mode')} value={s.speechMode} onChange={(speechMode) => set({ speechMode })} options={[['suggest', t('dialogs.suggest')], ['auto', t('dialogs.showAtOnce')]]} />
-      <p className="hint">{s.speechMode === 'auto' ? t('dialogs.aClearlySpokenReferenceWith') : t('dialogs.theReferenceAppearsInThe')}</p>
-      <Check label={t('dialogs.recogniseVersesByQuoteWithout')} checked={s.speechQuotes} onChange={(speechQuotes) => set({ speechQuotes })} />
-      <h3>{t('dialogs.sound')}</h3>
-      <Field label={t('dialogs.sourceMixerOrMicrophone')}>
-        <select value={s.speechDevice} onChange={(e) => set({ speechDevice: e.target.value })}>
-          <option value="">{t('dialogs.systemDefault')}</option>
-          {devices.map((d, i) => <option key={d.deviceId || i} value={d.deviceId}>{d.label || t('dialogs.source', { p0: i + 1 })}</option>)}
-        </select>
-      </Field>
-      <Check label={t('dialogs.reduceNoiseForALaptop')} checked={s.speechNoise} onChange={(speechNoise) => set({ speechNoise })} />
-      <h3>{t('dialogs.deepgramKey')}</h3>
-      {hasKey ? (
-        <div className="tools"><span>{t('dialogs.keyAdded')}</span><button className="danger" onClick={() => void store('')}>{t('dialogs.deleteKey')}</button></div>
-      ) : (
-        <form className="tools" onSubmit={(e) => { e.preventDefault(); if (key.trim()) void store(key.trim()) }}>
-          <input type="password" aria-label={t('dialogs.deepgramKey')} autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} />
-          <button className="primary" disabled={!key.trim()}>{t('dialogs.saveKey')}</button>
-        </form>
-      )}
-      {note && <p className="hint">{note}</p>}
-      <p className="hint">{t('dialogs.createAKeyAtConsole')}</p>
-    </Modal>
-  )
-}
-
 const langs = (): Record<string, string> => ({
   uk: t('dialogs.ukrainian'), ru: t('dialogs.russian'), be: t('dialogs.belarusian'), bg: t('dialogs.bulgarian'), ky: t('dialogs.kyrgyz'), pl: t('dialogs.polish'), de: t('dialogs.german'), en: t('dialogs.english'), other: t('dialogs.languageNotDetected')
 })
-const langName = (code: string): string => langs()[code] ?? code
+export const langName = (code: string): string => langs()[code] ?? code
 const licenses = (): Record<License, [string, string]> => ({
   ready: ['Ready', t('dialogs.freeTranslationPublicDomain')],
   licensed: ['Licensed', t('dialogs.protectedByCopyrightTheRights')],
@@ -423,7 +347,7 @@ const size = (b: BibleStats): string => t('dialogs.booksChaptersVerses', { p0: b
 
 /** Спершу показує знайдене, записує лише після підтвердження. Наперед вибрано українське. */
 export function ImportDialog({ scan, commit, onClose }: { scan: ImportScan; commit: (ids: string[]) => Promise<ImportResult>; onClose: () => void }) {
-  const [chosen, setChosen] = useState(() => new Set([...scan.books, ...scan.bibles].filter((x) => x.lang === 'uk').map((x) => x.id)))
+  const [chosen, setChosen] = useState(() => new Set([...scan.books, ...scan.bibles].filter((x) => x.wanted).map((x) => x.id)))
   const [state, setState] = useState<'choose' | 'busy' | ImportResult>('choose')
   const [error, setError] = useState('')
   const toggle = (id: string): void => setChosen((c) => { const n = new Set(c); if (!n.delete(id)) n.add(id); return n })
@@ -437,6 +361,11 @@ export function ImportDialog({ scan, commit, onClose }: { scan: ImportScan; comm
       setError(t('dialogs.couldNotWriteTheData', { p0: (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '') }))
     }
   }
+  // Решту не ховаємо зовсім: список згорнуто, але його можна розгорнути й позначити потрібне.
+  const [all, setAll] = useState(![...scan.books, ...scan.bibles].some((x) => x.wanted))
+  const bibles = scan.bibles.filter((b) => all || b.wanted)
+  const books = scan.books.filter((b) => all || b.wanted)
+  const others = scan.books.length + scan.bibles.length - bibles.length - books.length
   const done = typeof state === 'object' ? state : null
   const skipped = [...scan.books, ...scan.bibles].filter((x) => !chosen.has(x.id))
   const empty = scan.books.length + scan.bibles.length === 0
@@ -465,11 +394,11 @@ export function ImportDialog({ scan, commit, onClose }: { scan: ImportScan; comm
           {skipped.length > 0 && <div><h3>{t('dialogs.skippedBecauseNotSelected')}</h3><ul className="hint">{skipped.map((x) => <li key={x.id}>{x.name} ({x.file}), {langName(x.lang)}</li>)}</ul></div>}
         </>
       )}
-      {!done && scan.bibles.length > 0 && (
+      {!done && bibles.length > 0 && (
         <div>
           <h3>{t('dialogs.bibleTranslations')}</h3>
           <ul className="pick">
-            {scan.bibles.map((b) => (
+            {bibles.map((b) => (
               <li key={b.id}>
                 <Check label={getLang() === 'en' ? b.nameEn : b.name} checked={chosen.has(b.id)} onChange={() => toggle(b.id)} />
                 <LicenseBadge license={b.license} />
@@ -479,11 +408,11 @@ export function ImportDialog({ scan, commit, onClose }: { scan: ImportScan; comm
           </ul>
         </div>
       )}
-      {!done && scan.books.length > 0 && (
+      {!done && books.length > 0 && (
         <div>
           <h3>{t('dialogs.songbooks')}</h3>
           <ul className="pick">
-            {scan.books.map((b) => (
+            {books.map((b) => (
               <li key={b.id}>
                 <Check label={b.name} checked={chosen.has(b.id)} onChange={() => toggle(b.id)} />
                 <small>{t('dialogs.songbookLine', { p0: b.file, p1: langName(b.lang), p2: b.count })}</small>
@@ -492,6 +421,7 @@ export function ImportDialog({ scan, commit, onClose }: { scan: ImportScan; comm
           </ul>
         </div>
       )}
+      {!done && others > 0 && <div><button onClick={() => setAll(true)}>{t('imp.others', { p0: others })}</button></div>}
       {scan.failed.length > 0 && <div><h3>{t('dialogs.couldNotRead')}</h3><ul className="hint">{scan.failed.map((f, i) => <li key={i}>{f}</li>)}</ul></div>}
     </Modal>
   )

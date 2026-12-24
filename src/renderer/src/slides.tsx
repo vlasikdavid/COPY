@@ -1,6 +1,7 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
+import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { formatTimer, timerValue } from '../../shared/timer'
-import type { Alert, Backdrop, LiveState, ResolvedBackground, ResolvedElement, Slide, Timer } from '../../shared/types'
+import { defaultSettings } from '../../shared/defaults'
+import type { Alert, Backdrop, LiveState, ResolvedBackground, ResolvedElement, Slide, SlideLayout, Timer } from '../../shared/types'
 
 export const mediaUrl = (file: string): string => `svitlo-media://media/${encodeURIComponent(file)}`
 
@@ -29,8 +30,8 @@ export function BackgroundView({ background: b, dim = 0, still }: { background: 
   )
 }
 
-/** Найбільший шрифт у режимі «на весь слайд», % висоти: одне слово не має перетворюватися на плакат. */
-const MAX_SIZE = 24
+/** Поля, найбільший шрифт і міжрядковий інтервал із налаштувань */
+export const LayoutContext = createContext<SlideLayout>(defaultSettings.layout)
 
 /**
  * Підбирає найбільший розмір, за якого вміст не виходить за рамку.
@@ -87,7 +88,8 @@ export function TextView({ text, footer, theme, second }: Omit<TextSlide, 'type'
   const box = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLDivElement>(null)
   const fill = theme.fill ?? true
-  useFit(box, content, fill ? null : theme.size, MAX_SIZE, text.includes('\n'), [text, footer, theme, fill, second?.text, second?.footer, second?.layout])
+  const layout = useContext(LayoutContext)
+  useFit(box, content, fill ? null : theme.size, layout.maxSize, text.includes('\n'), [text, footer, theme, fill, second?.text, second?.footer, second?.layout, layout.margin, layout.maxSize, layout.lineHeight])
   const block = (t: string, f: string, extra = ''): ReactNode => (
     <div className={`block ${extra}`}>
       <div dir="auto" className="words" style={{ fontWeight: theme.bold ? 700 : 450, textTransform: theme.uppercase ? 'uppercase' : 'none' }}>{t}</div>
@@ -95,7 +97,7 @@ export function TextView({ text, footer, theme, second }: Omit<TextSlide, 'type'
     </div>
   )
   return (
-    <div ref={box} className={`slide-text ${fill ? 'fill' : ''} ${theme.position} font-${theme.font}`} style={{ color: theme.textColor, textAlign: theme.align }}>
+    <div ref={box} className={`slide-text ${fill ? 'fill' : ''} ${theme.position} font-${theme.font}`} style={{ color: theme.textColor, textAlign: theme.align, inset: `${layout.margin * 1.15}cqh ${layout.margin}cqw`, ['--line' as string]: layout.lineHeight }}>
       <div ref={content} className={`content ${second ? second.layout : ''}`}>
         {block(text, footer)}
         {second && block(second.text, second.footer, 'second')}
@@ -170,12 +172,13 @@ export function TimerText({ timer }: { timer: Timer }) {
   return <span className={value < 0 ? 'over' : undefined}>{formatTimer(value, timer.kind)}</span>
 }
 
-function AlertView({ alert }: { alert: Alert }) {
-  const run = `${Math.max(8, 6 + alert.text.length * 0.14)}s`
+export function AlertView({ alert }: { alert: Alert }) {
+  const { size = 4.6, opacity = 1, speed = 1, align = 'center' } = alert
+  const run = `${Math.max(8, 6 + alert.text.length * 0.14) / speed}s`
   return (
     <div
-      className={`alert ${alert.style} ${alert.position}`}
-      style={{ color: alert.textColor, background: alert.background, ['--run' as string]: run }}
+      className={`alert ${alert.style} ${alert.position} at-${align}`}
+      style={{ color: alert.textColor, background: alert.background, opacity, fontSize: `${size}cqh`, ['--run' as string]: run }}
     >
       {alert.scroll ? <span className="run">{alert.text}</span> : alert.text}
     </div>
@@ -211,6 +214,7 @@ export function LiveView({ live, sound }: { live: LiveState; sound: boolean }) {
   const enter = ms ? `enter-${transition}` : ''
 
   return (
+    <LayoutContext.Provider value={live.layout}>
     <div className="stage" style={{ ['--ms' as string]: `${ms}ms` }}>
       {[bg.previous, bg.current].map(
         (l) =>
@@ -235,8 +239,9 @@ export function LiveView({ live, sound }: { live: LiveState; sound: boolean }) {
           <TimerText timer={live.timer} />
         </div>
       )}
-      {live.alert && <AlertView key={JSON.stringify(live.alert)} alert={live.alert} />}
+      {live.alert && live.alert.target !== 'stage' && <AlertView key={JSON.stringify(live.alert)} alert={live.alert} />}
       <div className={`black ${live.black || live.blackout ? 'on' : ''}`} />
     </div>
+    </LayoutContext.Provider>
   )
 }

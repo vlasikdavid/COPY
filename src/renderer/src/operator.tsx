@@ -4,22 +4,26 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { BibleOpen, CustomDeck, HistoryItem, ImportResult, ImportScan, Library, LiveState, MediaItem, OutputsState, PlanItem, Song, TranslationInfo } from '../../shared/types'
 import { formatRef } from '../../shared/bible'
+import { actionFor, comboOf, isTyping, type ActionId } from '../../shared/keys'
+import { pauseTimer, startTimer } from '../../shared/timer'
 import { indexSongs } from '../../shared/search'
 import { normalize } from '../../shared/text'
 import { buildDeck, idleBackdrop, type Chapter, type DeckSlide, type Open } from './deck'
 import { newDeck, SlideEditor } from './editor'
 import { useLang } from './lang'
+import { SettingsDialog, shortcut, type Section } from './settings'
 import { QuickSearch } from './quick-search'
 import { ListeningPanel, useListening, type Detection } from './listening'
-import { AlertDialog, ImportDialog, OutputsDialog, SettingsDialog, SongDialog, SpeechDialog, TextDialog, ThemesDialog, TimerDialog, TranslationsDialog } from './dialogs'
+import { AlertDialog, ImportDialog, OutputsDialog, SongDialog, TextDialog, ThemesDialog, TimerDialog, TranslationsDialog } from './dialogs'
 import { BibleTab, DecksTab, MediaTab, PlanTab, SongsTab, type Tab } from './library'
-import { backgroundOf, LiveView, Thumb, TimerText } from './slides'
+import { backgroundOf, LayoutContext, LiveView, Thumb, TimerText } from './slides'
 import { CrashGuard, Empty, Segmented } from './ui'
 import './slide.css'
 import './operator.css'
 
 type DialogState =
-  | { kind: 'themes' | 'timer' | 'alert' | 'outputs' | 'settings' | 'speech' | 'search' }
+  | { kind: 'themes' | 'timer' | 'alert' | 'outputs' | 'search' }
+  | { kind: 'settings'; section: Section }
   | { kind: 'deck'; deck: CustomDeck }
   | { kind: 'import'; scan: ImportScan }
   | { kind: 'translations' }
@@ -33,8 +37,6 @@ const tabs = (): [Tab, string, typeof Music][] => [
   ['decks', t('main.slides'), Presentation],
   ['media', t('main.media'), Image]
 ]
-
-const MOD = navigator.userAgent.includes('Mac') ? '⌘' : 'Ctrl '
 
 function App({ initial, initialLive, initialOutputs }: { initial: Library; initialLive: LiveState; initialOutputs: OutputsState }) {
   const lang = useLang()
@@ -80,9 +82,9 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
     setLib((l) => ({ ...l, ...patch }))
     window.svitlo.saveLibrary(patch).catch((e) => fail(t('main.couldNotSaveTheChanges', { p0: e instanceof Error ? e.message : e })))
     if (patch.settings) {
-      const { transition, transitionMs } = patch.settings
+      const { transition, transitionMs, layout, stage } = patch.settings
       setLang(patch.settings.lang)
-      update({ transition, transitionMs })
+      update({ transition, transitionMs, layout, stage })
     }
   }, [fail, update])
 
@@ -211,7 +213,7 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
     setTab('bible')
     goLive(toOpen(d))
   }
-  const listening = useListening(lib.settings, showDetection)
+  const listening = useListening(lib.settings, showDetection, (c) => ({ next: () => step(1), prev: () => step(-1), black, clear })[c]())
   useEffect(() => {
     if (open?.kind === 'bible') listening.setContext(open.book, open.chapter, open.to ?? open.from)
   }, [open])
@@ -227,43 +229,59 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
     if (idle && !liveRef.current.slide) update({ backdrop: idle })
   }, [idleKey])
 
+  const actions: Record<ActionId, () => void> = {
+    next: () => step(1),
+    prev: () => step(-1),
+    first: () => show(0),
+    last: () => deck && show(deck.slides.length - 1),
+    clear,
+    black,
+    blackout,
+    search: () => setDialog({ kind: 'search' }),
+    plan: () => setTab('plan'),
+    songs: () => setTab('songs'),
+    bible: () => setTab('bible'),
+    decks: () => setTab('decks'),
+    media: () => setTab('media'),
+    addToPlan: () => deck && addToPlan(),
+    settings: () => setDialog({ kind: 'settings', section: 'general' }),
+    listen: () => void (['off', 'error'].includes(listening.status) ? listening.start() : listening.stop()),
+    showHeard: () => {
+      const d = listening.found.find((x) => x.from !== null)
+      if (d) showDetection(d)
+    },
+    timerToggle: () => {
+      const { timer } = liveRef.current
+      update({ timer: timer.running ? pauseTimer(timer, Date.now()) : startTimer(timer, Date.now()) })
+    },
+    timerShow: () => update({ timer: { ...liveRef.current.timer, onScreen: !liveRef.current.timer.onScreen } }),
+    alert: () => setDialog({ kind: 'alert' }),
+    alertClear: () => update({ alert: null })
+  }
   const keys = useRef<(e: KeyboardEvent) => void>(() => {})
   keys.current = (e) => {
-    const t = e.target as HTMLElement
-    if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.code === 'KeyB') {
-      e.preventDefault()
-      if (!e.repeat) blackout()
-      return
-    }
-    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.code === 'KeyK') {
-      e.preventDefault()
-      if (!dialog) setDialog({ kind: 'search' })
-      return
-    }
-    if (e.code === 'F2' && !dialog) {
-      e.preventDefault()
-      return clear()
-    }
-    if (dialog || e.metaKey || e.ctrlKey || e.altKey || t.closest('input, textarea, select')) return
-    const action: Record<string, () => void> = {
-      ArrowRight: () => step(1),
-      PageDown: () => step(1),
-      Space: () => step(1),
-      ArrowLeft: () => step(-1),
-      PageUp: () => step(-1),
-      KeyB: black,
-      KeyC: clear
-    }
-    if (!action[e.code]) return
+    const combo = comboOf(e)
+    if (!combo || e.defaultPrevented) return
+    const field = !!(e.target as HTMLElement).closest('input, textarea, select')
+    const digit = /^Digit([1-9])$/.exec(combo)
+    const action = actionFor(lib.settings.keys, combo)
+    // Погасити екрани можна навіть тоді, коли відкрито діалог.
+    if (dialog && action !== 'blackout') return
+    if (field && isTyping(combo)) return
+    if (!action && !(digit && lib.settings.digits)) return
     e.preventDefault()
-    if (!e.repeat) action[e.code]()
+    if (e.repeat) return
+    if (action) actions[action]()
+    else show(Number(digit![1]) - 1)
   }
+  const spaceBusy = useRef(true)
+  spaceBusy.current = actionFor(lib.settings.keys, 'Space') !== null
   useEffect(() => {
     const down = (e: KeyboardEvent): void => keys.current(e)
     // Пробіл перемикає слайд, тож не має ще й натискати кнопку у фокусі.
     const up = (e: KeyboardEvent): void => {
       const el = e.target as HTMLElement
-      if (e.code === 'Space' && !el.closest('dialog, input, textarea, select')) e.preventDefault()
+      if (e.code === 'Space' && spaceBusy.current && !el.closest('dialog, input, textarea, select')) e.preventDefault()
     }
     window.addEventListener('keydown', down)
     window.addEventListener('keyup', up)
@@ -350,9 +368,12 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
   const song = open?.kind === 'song' ? lib.songs.find((s) => s.id === open.songId) : undefined
   const props = { lib, save, open, setOpen, fail }
   const close = (): void => setDialog(null)
+  const key = (id: ActionId) => { const k = shortcut(lib.settings, id); return k && <kbd>{k}</kbd> }
+  const visible = translations.filter((x) => !lib.settings.hiddenTranslations.includes(x.id) || x.id === lib.settings.translation || x.id === lib.settings.secondTranslation)
 
   return (
-    <div className="app">
+    <LayoutContext.Provider value={lib.settings.layout}>
+    <div className="app" style={{ zoom: lib.settings.uiScale, ['--thumb' as string]: `${lib.settings.thumbSize}px` }}>
       <nav className="topbar">
         <span className="brand">Світло</span>
         <button onClick={() => setDialog({ kind: 'themes' })}><Palette size={17} />{t('main.themes')}</button>
@@ -361,9 +382,9 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
           {(live.timer.running || live.timer.accumulatedMs > 0) && <span className="mini-timer"><TimerText timer={live.timer} /></span>}
         </button>
         <button onClick={() => setDialog({ kind: 'alert' })}><Megaphone size={17} />{t('main.message')}</button>
-        <button className="end" title={t('search.keys')} onClick={() => setDialog({ kind: 'search' })}><Search size={17} />{t('search.title')}</button>
+        <button className="end" title={shortcut(lib.settings, 'search')} onClick={() => setDialog({ kind: 'search' })}><Search size={17} />{t('search.title')}</button>
         <button onClick={() => setDialog({ kind: 'outputs' })}><MonitorUp size={17} />{t('main.screens')}</button>
-        <button onClick={() => setDialog({ kind: 'settings' })}><Gear size={17} />{t('main.settings')}</button>
+        <button onClick={() => setDialog({ kind: 'settings', section: 'general' })}><Gear size={17} />{t('main.settings')}</button>
       </nav>
 
       <aside className="library">
@@ -375,7 +396,7 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
         <div className="tab-body" role="tabpanel">
           {tab === 'plan' && <PlanTab {...props} planId={planId} editText={(item) => setDialog({ kind: 'text', item })} />}
           {tab === 'songs' && <SongsTab {...props} importFrom={(f) => void importFrom(f)} editSong={(s) => setDialog({ kind: 'song', song: s })} />}
-          {tab === 'bible' && <BibleTab {...props} goLive={goLive} translations={translations} manage={() => setDialog({ kind: 'translations' })} />}
+          {tab === 'bible' && <BibleTab {...props} goLive={goLive} translations={visible} manage={() => setDialog({ kind: 'translations' })} />}
           {tab === 'decks' && <DecksTab {...props} edit={(deck) => setDialog({ kind: 'deck', deck: deck ?? newDeck() })} />}
           {tab === 'media' && <MediaTab {...props} />}
         </div>
@@ -430,9 +451,9 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
         </div>
         <div className={`thumb big ${live.slide && !live.black && !live.blackout ? 'live' : ''}`}><LiveView live={live} sound={false} /></div>
         <div className="controls">
-          <button aria-pressed={live.black} className="black-btn" onClick={black}>{t('main.black')}<kbd>B</kbd></button>
-          <button disabled={!live.slide} title={t('main.removesTheTextTheBackground')} onClick={clear}>{t('main.clear')}<kbd>C</kbd></button>
-          <button aria-pressed={live.blackout} className="blackout" title={t('main.turnsEveryScreenBlackIncluding')} onClick={blackout}>{t('main.blackOutAllScreens')}<kbd>{MOD}⇧B</kbd></button>
+          <button aria-pressed={live.black} className="black-btn" onClick={black}>{t('main.black')}{key('black')}</button>
+          <button disabled={!live.slide} title={t('main.removesTheTextTheBackground')} onClick={clear}>{t('main.clear')}{key('clear')}</button>
+          <button aria-pressed={live.blackout} className="blackout" title={t('main.turnsEveryScreenBlackIncluding')} onClick={blackout}>{t('main.blackOutAllScreens')}{key('blackout')}</button>
         </div>
         {live.alert && (
           <div className="active-alert">
@@ -440,7 +461,7 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
             <button className="icon" aria-label={t('main.removeTheMessage')} onClick={() => update({ alert: null })}><X size={16} /></button>
           </div>
         )}
-        <ListeningPanel state={listening} settings={lib.settings} openSettings={() => setDialog({ kind: 'speech' })} onShow={showDetection} onOpen={(d) => { setTab('bible'); setOpen(toOpen(d)) }} />
+        <ListeningPanel state={listening} settings={lib.settings} openSettings={() => setDialog({ kind: 'settings', section: 'speech' })} onShow={showDetection} onOpen={(d) => { setTab('bible'); setOpen(toOpen(d)) }} />
         <h2>{t('main.next')}</h2>
         <div className="thumb big next">{live.next && <Thumb slide={live.next} />}</div>
       </aside>
@@ -449,17 +470,26 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
       {dialog?.kind === 'text' && <TextDialog item={dialog.item} onSave={saveText} onClose={close} />}
       {dialog?.kind === 'themes' && <ThemesDialog lib={lib} save={save} onClose={close} />}
       {dialog?.kind === 'timer' && <TimerDialog timer={live.timer} updateLive={update} onClose={close} />}
-      {dialog?.kind === 'alert' && <AlertDialog live={live} updateLive={update} onClose={close} />}
+      {dialog?.kind === 'alert' && <AlertDialog live={live} updateLive={update} saved={lib.settings.savedAlerts} onSaved={(savedAlerts) => save({ settings: { ...lib.settings, savedAlerts } })} onClose={close} />}
       {dialog?.kind === 'outputs' && <OutputsDialog outputs={outputs} onClose={close} />}
-      {dialog?.kind === 'settings' && <SettingsDialog lib={lib} save={save} importFolder={() => void importFrom('folder')} onClose={close} />}
+      {dialog?.kind === 'settings' && (
+        <SettingsDialog
+          lib={lib} save={save} translations={translations} fail={fail} onClose={close}
+          section={dialog.section} setSection={(section) => setDialog({ kind: 'settings', section })}
+          importFolder={() => void importFrom('folder')}
+          openOutputs={() => setDialog({ kind: 'outputs' })}
+          openTranslations={() => setDialog({ kind: 'translations' })}
+          onRestored={(l) => { setLib(l); setLang(l.settings.lang); setOpenState(null); void reload().catch(fail); close() }}
+        />
+      )}
       {dialog?.kind === 'search' && <QuickSearch songs={lib.songs} translation={lib.settings.translation} onClose={close} fail={fail} onPick={(o, live, line) => { setTab(o.kind === 'bible' ? 'bible' : 'songs'); if (live) goLive(o, line); else setOpen(o); close() }} />}
-      {dialog?.kind === 'speech' && <SpeechDialog lib={lib} save={save} onClose={close} />}
       {dialog?.kind === 'deck' && <SlideEditor deck={dialog.deck} media={lib.media} onSave={saveDeck} onDelete={lib.decks.some((d) => d.id === dialog.deck.id) ? deleteDeck : null} onImport={importMedia} onClose={close} />}
       {dialog?.kind === 'import' && <ImportDialog scan={dialog.scan} commit={commitImport} onClose={close} />}
       {dialog?.kind === 'translations' && <TranslationsDialog translations={translations} add={() => void importFrom('bible')} remove={(t) => void removeTranslation(t)} onClose={close} />}
       {notice && !error && <div className="toast info" role="status"><span>{notice}</span><button className="icon" aria-label={t('main.close')} onClick={() => setNotice('')}><X size={16} /></button></div>}
       {error && <div className="toast" role="alert"><span>{error}</span><button className="icon" aria-label={t('main.close')} onClick={() => setError('')}><X size={16} /></button></div>}
     </div>
+    </LayoutContext.Provider>
   )
 }
 

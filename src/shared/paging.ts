@@ -43,7 +43,7 @@ export interface VersePage {
 }
 
 /** Вірші → сторінки. together: сусідні вірші складаються разом, доки вміщаються. */
-export function versePages(verses: VersePart[], maxChars: number, together: boolean): VersePage[] {
+export function versePages(verses: VersePart[], maxChars: number, together: boolean, numbers = true): VersePage[] {
   const pages: VersePage[] = []
   let joined = 0
   for (const v of verses) {
@@ -52,15 +52,15 @@ export function versePages(verses: VersePart[], maxChars: number, together: bool
     const last = pages[pages.length - 1]
     if (together && last && n === 1 && joined && joined + total <= maxChars) {
       last.to = v.verse
-      last.text += ` ${v.verse} ${v.text}`
-      if (v.second) last.second += ` ${v.verse} ${v.second}`
+      last.text += numbers ? ` ${v.verse} ${v.text}` : ` ${v.text}`
+      if (v.second) last.second += numbers ? ` ${v.verse} ${v.second}` : ` ${v.second}`
       joined += total
       continue
     }
     const a = splitInto(v.text, n)
     const b = v.second ? splitInto(v.second, a.length) : []
     a.forEach((text, i) => {
-      const mark = together && i === 0 ? `${v.verse} ` : ''
+      const mark = together && numbers && i === 0 ? `${v.verse} ` : ''
       pages.push({ from: v.verse, to: v.verse, text: mark + text, second: b[i] ? mark + b[i] : '' })
     })
     // Якщо другий переклад не поділився на стільки ж частин, залишок іде на останню.

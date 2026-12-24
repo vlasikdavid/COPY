@@ -26,20 +26,21 @@ export class CrashGuard extends Component<{ children: ReactNode }, { failed: boo
   }
 }
 
-export function Modal({ title, onClose, children, footer, wide, full }: {
+export function Modal({ title, onClose, children, footer, wide, full, large }: {
   title: string
   onClose: () => void
   children: ReactNode
   footer?: ReactNode
   wide?: boolean
   full?: boolean
+  large?: boolean
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     ref.current?.showModal()
   }, [])
   return (
-    <dialog ref={ref} className={full ? 'full-size' : wide ? 'wide' : ''} onCancel={(e) => { e.preventDefault(); onClose() }} aria-label={title}>
+    <dialog ref={ref} className={full ? 'full-size' : large ? 'large' : wide ? 'wide' : ''} onCancel={(e) => { e.preventDefault(); onClose() }} aria-label={title}>
       <header>
         <h2>{title}</h2>
         <button className="icon" onClick={onClose} aria-label={t('main.close')}><X size={18} /></button>
@@ -69,10 +70,10 @@ export function Field({ label, children }: { label: string; children: ReactNode 
   return <label className="field"><span>{label}</span>{children}</label>
 }
 
-export function Check({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
+export function Check({ label, checked, onChange, disabled }: { label: string; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
   return (
     <label className="check">
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <input type="checkbox" disabled={disabled} checked={checked} onChange={(e) => onChange(e.target.checked)} />
       {label}
     </label>
   )

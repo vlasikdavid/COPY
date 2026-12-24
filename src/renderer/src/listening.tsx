@@ -2,7 +2,7 @@ import { t } from '../../shared/i18n'
 import { Mic, MicOff, Settings as Gear, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { formatRef } from '../../shared/bible'
-import { ReferenceListener } from '../../shared/spoken'
+import { ReferenceListener, voiceCommand, type VoiceCommand } from '../../shared/spoken'
 import type { Settings, SpeechEvent } from '../../shared/types'
 
 export interface Detection {
@@ -16,9 +16,43 @@ export interface Detection {
 }
 
 type Status = SpeechEvent['status']
+/** Вмикає джерело звуку. Повертає функцію зупинки. */
+export async function captureAudio(
+  s: Pick<Settings, 'speechDevice' | 'speechNoise' | 'speechGain'>,
+  onChunk: (m: { buffer: ArrayBuffer; level: number }) => void,
+  onEnded: () => void
+): Promise<() => void> {
+  const audio = { echoCancellation: false, noiseSuppression: s.speechNoise, autoGainControl: s.speechGain === 1 }
+  const stream = await navigator.mediaDevices
+    .getUserMedia({ audio: s.speechDevice ? { ...audio, deviceId: { exact: s.speechDevice } } : audio })
+    .catch((e: DOMException) => {
+      throw new Error(
+        e.name === 'OverconstrainedError' || e.name === 'NotFoundError'
+          ? t('listening.theSelectedSoundSourceIs')
+          : t('listening.noAccessToTheMicrophone')
+      )
+    })
+  const ctx = new AudioContext({ sampleRate: 16000 })
+  const stop = (): void => {
+    stream.getTracks().forEach((x) => x.stop())
+    if (ctx.state !== 'closed') void ctx.close()
+  }
+  try {
+    stream.getAudioTracks()[0].onended = onEnded
+    await ctx.audioWorklet.addModule('./pcm-worklet.js')
+    const node = new AudioWorkletNode(ctx, 'pcm', { numberOfOutputs: 0 })
+    node.port.onmessage = (m: MessageEvent<{ buffer: ArrayBuffer; level: number }>) => onChunk(m.data)
+    const gain = new GainNode(ctx, { gain: s.speechGain })
+    ctx.createMediaStreamSource(stream).connect(gain).connect(node)
+    return stop
+  } catch (e) {
+    stop()
+    throw e
+  }
+}
 
 /** Захоплення звуку, розшифровка і пошук місць. onAuto викликається лише в автоматичному режимі. */
-export function useListening(settings: Settings, onAuto: (d: Detection) => void) {
+export function useListening(settings: Settings, onAuto: (d: Detection) => void, onCommand: (c: VoiceCommand) => void) {
   const [status, setStatus] = useState<Status>('off')
   const [message, setMessage] = useState('')
   const [lines, setLines] = useState<string[]>([])
@@ -29,8 +63,8 @@ export function useListening(settings: Settings, onAuto: (d: Detection) => void)
   const capture = useRef<{ stop: () => void } | null>(null)
   const recent = useRef<string[]>([])
   const seen = useRef(new Map<string, number>())
-  const latest = useRef({ settings, onAuto })
-  latest.current = { settings, onAuto }
+  const latest = useRef({ settings, onAuto, onCommand })
+  latest.current = { settings, onAuto, onCommand }
 
   const add = useCallback((d: Omit<Detection, 'id'>) => {
     const key = `${d.book}:${d.chapter}:${d.from}:${d.to}`
@@ -41,7 +75,7 @@ export function useListening(settings: Settings, onAuto: (d: Detection) => void)
     // Уточнення («Івана 3» → «Івана 3:16») замінює попередню картку.
     setFound((f) => [item, ...f.filter((x) => !(x.book === d.book && x.chapter === d.chapter && (x.from === null || x.from === d.from)))].slice(0, 12))
     const { settings: s, onAuto: auto } = latest.current
-    if (s.speechMode === 'auto' && d.kind === 'reference' && d.from !== null && d.confidence >= 0.85) auto(item)
+    if (s.speechMode === 'auto' && d.kind === 'reference' && d.from !== null && d.confidence >= s.speechConfidence) auto(item)
   }, [])
 
   useEffect(
@@ -60,6 +94,8 @@ export function useListening(settings: Settings, onAuto: (d: Detection) => void)
         const text = e.text
         setInterim('')
         setLines((l) => [...l, text].slice(-40))
+        const command = latest.current.settings.voiceCommands ? voiceCommand(text) : null
+        if (command) return latest.current.onCommand(command)
         const refs = listener.current.push(text)
         for (const r of refs) add({ kind: 'reference', ...r })
         recent.current = refs.length ? [] : [...recent.current, ...text.split(/\s+/)].slice(-16)
@@ -101,34 +137,12 @@ export function useListening(settings: Settings, onAuto: (d: Detection) => void)
       if (!(await window.svitlo.hasSpeechKey())) throw new Error(t('listening.firstEnterADeepgramKey'))
       // Спершу сервіс (він же просить дозвіл macOS), потім звук.
       if (!(await window.svitlo.startSpeech()) || run !== attempt.current) return
-      const audio = { echoCancellation: false, noiseSuppression: s.speechNoise, autoGainControl: true }
-      const stream = await navigator.mediaDevices
-        .getUserMedia({ audio: s.speechDevice ? { ...audio, deviceId: { exact: s.speechDevice } } : audio })
-        .catch((e: DOMException) => {
-          throw new Error(
-            e.name === 'OverconstrainedError' || e.name === 'NotFoundError'
-              ? t('listening.theSelectedSoundSourceIs')
-              : t('listening.noAccessToTheMicrophone')
-          )
-        })
-      if (run !== attempt.current) return stream.getTracks().forEach((t) => t.stop())
-      const ctx = new AudioContext({ sampleRate: 16000 })
-      capture.current = {
-        stop: () => {
-          stream.getTracks().forEach((t) => t.stop())
-          void ctx.close().catch(() => {})
-        }
-      }
-      stream.getAudioTracks()[0].onended = () => {
-        void halt(t('listening.theSoundSourceWasDisconnected'))
-      }
-      await ctx.audioWorklet.addModule('./pcm-worklet.js')
-      const node = new AudioWorkletNode(ctx, 'pcm', { numberOfOutputs: 0 })
-      node.port.onmessage = (m: MessageEvent<{ buffer: ArrayBuffer; level: number }>) => {
-        window.svitlo.speechAudio(m.data.buffer)
-        setLevel(m.data.level)
-      }
-      ctx.createMediaStreamSource(stream).connect(node)
+      const stopCapture = await captureAudio(s, (m) => {
+        window.svitlo.speechAudio(m.buffer)
+        setLevel(m.level)
+      }, () => void halt(t('listening.theSoundSourceWasDisconnected')))
+      if (run !== attempt.current) return stopCapture()
+      capture.current = { stop: stopCapture }
     } catch (e) {
       await halt((e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))
     }

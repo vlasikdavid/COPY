@@ -38,6 +38,9 @@ async function launch() {
   app.context().setDefaultTimeout(8000)
   app.on('window', watch)
   const page = await app.firstWindow()
+  await app.evaluate(({ dialog }) => {
+    dialog.showMessageBox = async () => ({ response: 0 })
+  })
   watch(page)
   await page.getByText('Світло', { exact: true }).waitFor()
   return { app, page }
@@ -63,6 +66,11 @@ const inside = (locator, name) =>
     if (t.top < box.top || t.bottom > box.bottom + 1 || t.left < box.left || t.right > box.right + 1) throw new Error(`текст виходить за край: ${n}`)
     return t.height / box.height
   }, name)
+const section = (name) => page.locator('.settings nav').getByRole('button', { name, exact: true }).click()
+const openSettings = async (name) => {
+  await page.getByRole('button', { name: 'Налаштування', exact: true }).click()
+  await section(name)
+}
 const pick = (app, files) =>
   app.evaluate(({ dialog }, filePaths) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths })
@@ -83,6 +91,16 @@ await step('дані зі старої теки PresentFlow перенесено
 })
 let output
 const live = () => output.locator('[data-live-body]')
+
+await step('KJV спершу приховано, його можна повернути', async () => {
+  await page.getByRole('tab', { name: 'Біблія' }).click()
+  assert.equal(await page.getByLabel('Переклад', { exact: true }).locator('option').count(), 1)
+  await openSettings('Біблія')
+  await page.getByLabel('King James Version').check()
+  await page.keyboard.press('Escape')
+  assert.equal(await page.getByLabel('Переклад', { exact: true }).locator('option').count(), 2)
+  await page.getByRole('tab', { name: 'Пісні' }).click()
+})
 
 await step('вивід у вікні', async () => {
   await page.getByRole('button', { name: 'Екрани', exact: true }).click()
@@ -318,8 +336,7 @@ await step('імпорт .txt, теки з модулями та помилка 
   db.exec("CREATE TABLE info (name TEXT, value TEXT); CREATE TABLE verses (book_number NUMERIC, chapter NUMERIC, verse NUMERIC, text TEXT); INSERT INTO info VALUES ('description','Друга база'); INSERT INTO verses VALUES (500,1,1,'Слово з бази')")
   db.close()
   await pick(app, [join(dir, 'Modules')])
-  await page.getByRole('button', { name: 'Налаштування', exact: true }).click()
-  await page.getByRole('radio', { name: 'Дані та OBS' }).click()
+  await openSettings('Дані')
   await page.getByRole('button', { name: 'Вибрати теку VisioBible' }).click()
   await page.getByLabel('Друга база').check()
   await page.getByLabel('Наш переклад').check()
@@ -471,9 +488,9 @@ await step('перемикання мови інтерфейсу', async () => {
   await page.getByRole('button', { name: 'Налаштування', exact: true }).click()
   await page.getByRole('radio', { name: 'English' }).click()
   await page.getByRole('heading', { name: 'Settings' }).waitFor()
-  const cyrillic = async (where) => (await page.locator(where).innerText()).match(/[^\n]*[а-яіїєґ][^\n]*/gi)?.filter((l) => !/Українська|Світло/.test(l)) ?? []
-  for (const tab of ['Screen', 'Data and OBS', 'Keys', 'General']) {
-    await page.getByRole('radio', { name: tab }).click()
+  const cyrillic = async (where) => (await page.locator(where).innerText()).match(/[^\n]*[а-яіїєґ][^\n]*/gi)?.filter((l) => !/Українська|Світло|“Наступний слайд”|ПСАЛМОСПІВИ|Нова тема|Огієнко|Друга база/.test(l)) ?? []
+  for (const tab of ['Slides', 'Bible', 'Songs', 'Screens', 'Listening', 'Keys', 'Data', 'General']) {
+    await section(tab)
     assert.deepEqual(await cyrillic('dialog'), [], tab)
   }
   await shot(page, 'english')
@@ -495,10 +512,92 @@ await step('перемикання мови інтерфейсу', async () => {
   await page.locator('.monitor [data-live-body]').getByText('Віра, надія, любов').waitFor()
 })
 
+await step('призначення клавіш', async () => {
+  const row = (id) => page.locator(`[data-action=${id}]`)
+  const black = page.locator('.monitor .black')
+  await openSettings('Клавіші')
+  await row('black').getByRole('button', { name: /Додати клавішу/ }).click()
+  await page.getByText('Натисніть клавішу').waitFor()
+  await page.keyboard.press('Escape')
+  await page.getByText('Натисніть клавішу').waitFor({ state: 'detached' })
+  await row('black').waitFor()
+  await row('black').getByRole('button', { name: /Додати клавішу/ }).click()
+  await page.keyboard.press('Control+KeyC')
+  await page.getByText('потрібна самій програмі').waitFor()
+  await page.keyboard.press('KeyC')
+  await page.getByText('C тепер виконує «Чорний екран»').waitFor()
+  assert.equal(await row('clear').locator('.keycap').count(), 1)
+  await row('next').getByRole('button', { name: /Додати клавішу/ }).click()
+  await page.keyboard.press('F8')
+  await row('next').getByText('F8').waitFor()
+  await shot(page, 'keys')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('KeyC')
+  await page.locator('.monitor .black.on').waitFor({ state: 'attached' })
+  await page.keyboard.press('F8')
+  await page.locator('.monitor .black:not(.on)').waitFor({ state: 'attached' })
+  await openSettings('Клавіші')
+  await page.getByRole('button', { name: 'Повернути всі типові' }).click()
+  await row('black').locator('.keycap').nth(1).waitFor({ state: 'detached' })
+  assert.equal(await row('clear').locator('.keycap').count(), 2)
+  await page.keyboard.press('Escape')
+})
+
+await step('налаштування діють: масштаб, розмір тексту, поля', async () => {
+  await openSettings('Слайди')
+  await shot(page, 'settings-slides')
+  const words = page.locator('.monitor .slide-text .words, .monitor .el-text .words').first()
+  await page.getByRole('radio', { name: 'Шторка' }).click()
+  await page.keyboard.press('Escape')
+  await page.getByRole('tab', { name: 'Пісні' }).click()
+  await page.getByLabel('Пошук пісень').fill('Нова')
+  await page.locator('.list li').first().click()
+  await page.getByRole('button', { name: /показати/ }).first().click()
+  await page.waitForTimeout(600)
+  const before = parseFloat(await words.evaluate((e) => getComputedStyle(e).fontSize))
+  await openSettings('Слайди')
+  await page.getByLabel(/Найбільший шрифт/).fill('8')
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(300)
+  const after = parseFloat(await words.evaluate((e) => getComputedStyle(e).fontSize))
+  assert.ok(after < before * 0.6, `${before} → ${after}`)
+  await openSettings('Загальне')
+  await page.getByLabel(/Масштаб пульта/).fill('1.2')
+  await page.waitForTimeout(200)
+  const box = await page.locator('.app').boundingBox()
+  const size = await page.evaluate(() => [innerWidth, innerHeight])
+  assert.ok(Math.abs(box.width - size[0]) < 2 && Math.abs(box.height - size[1]) < 2, JSON.stringify([box, size]))
+  await page.getByLabel(/Масштаб пульта/).fill('1')
+  await page.keyboard.press('Escape')
+})
+
+await step('резервна копія, видалення пісенника, відновлення', async () => {
+  const file = join(dir, 'copy.svitlo')
+  await app.evaluate(({ dialog }, filePath) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath })
+  }, file)
+  await openSettings('Дані')
+  await page.getByRole('button', { name: 'Зберегти копію' }).click()
+  await page.getByText('Копію збережено').waitFor()
+  await section('Пісні')
+  await shot(page, 'settings-songs')
+  await page.getByRole('button', { name: 'Видалити пісенник «ПСАЛМОСПІВИ 2000»' }).click()
+  await page.getByRole('button', { name: 'Видалити пісенник «ПСАЛМОСПІВИ 2000»' }).waitFor({ state: 'detached' })
+  await pick(app, [file])
+  await section('Дані')
+  await page.getByRole('button', { name: 'Відновити з копії' }).click()
+  await page.locator('dialog').waitFor({ state: 'detached' })
+  await page.getByLabel('Пошук пісень').fill('217')
+  await page.locator('.list li').first().getByText('Пісня 217').waitFor()
+  await page.getByRole('tab', { name: 'Слайди' }).click()
+  await page.getByRole('button', { name: /Проповідь/ }).click()
+  await page.getByRole('button', { name: '1: показати' }).click()
+  await page.locator('.monitor [data-live-body]').getByText('Віра, надія, любов').waitFor()
+})
+
 await step('титри для OBS', async () => {
   const port = 20000 + Math.floor(Math.random() * 20000)
-  await page.getByRole('button', { name: 'Налаштування', exact: true }).click()
-  await page.getByRole('radio', { name: 'Дані та OBS' }).click()
+  await openSettings('Екрани')
   await page.getByLabel('Передавати текст в OBS', { exact: false }).check()
   await page.getByLabel('Порт').fill(String(port))
   await page.getByLabel('Порт').blur()

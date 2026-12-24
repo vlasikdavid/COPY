@@ -16,9 +16,11 @@ export class Outputs {
     private load: Load,
     private saved: () => SavedOutput[],
     private persist: (s: SavedOutput[]) => void,
-    private changed: () => void
+    private changed: () => void,
+    /** Чи вмикати вивід на щойно під'єднаному екрані самостійно */
+    private auto: () => boolean = () => true
   ) {
-    screen.on('display-added', () => this.restore())
+    screen.on('display-added', () => (this.auto() ? this.restore() : this.changed()))
     screen.on('display-removed', (_e, d) => {
       this.close(d.id)
       this.changed()

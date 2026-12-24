@@ -1,11 +1,13 @@
 import { onLangChange, setLang, t } from '../shared/i18n'
 import { randomUUID } from 'node:crypto'
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, safeStorage, session, systemPreferences } from 'electron'
-import { emptyLive } from '../shared/defaults'
+import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, safeStorage, session, shell, systemPreferences } from 'electron'
+import { isWanted, isWantedBook } from '../shared/catalog'
+import { defaultSettings, emptyLive } from '../shared/defaults'
 import type { BibleFile, ImportedSong, ImportResult, ImportScan, Library, LiveState, MediaItem, OutputRole, ScannedBible, TranslationInfo } from '../shared/types'
 import { mergeSongs } from '../shared/songs'
+import { readBackup, restoreBibles, writeBackup } from './backup'
 import { Bibles, describe } from './bibles'
 import { importPaths } from './import'
 import { importFile, MEDIA_EXTENSIONS, removeFile, serve } from './media'
@@ -71,7 +73,9 @@ function start(): void {
   let live: LiveState = {
     ...emptyLive,
     transition: store.data.settings.transition,
-    transitionMs: store.data.settings.transitionMs
+    transitionMs: store.data.settings.transitionMs,
+    layout: store.data.settings.layout,
+    stage: store.data.settings.stage
   }
   let alertTimeout: NodeJS.Timeout | undefined
 
@@ -98,7 +102,8 @@ function start(): void {
     (win, role) => load(win, 'output', role),
     () => store.data.settings.outputs,
     (list) => void store.save({ settings: { ...store.data.settings, outputs: list } }),
-    () => broadcast('outputs', outputs.state())
+    () => broadcast('outputs', outputs.state()),
+    () => store.data.settings.restoreOutputs
   )
 
   protocol.handle('svitlo-media', (request) => serve(mediaDir, request))
@@ -171,13 +176,13 @@ function start(): void {
     scanned.clear()
     const books = found.books.map((b, i) => {
       scanned.set(`b${i}`, { songs: b.songs })
-      return { id: `b${i}`, file: b.file, name: b.name, lang: b.lang, count: b.songs.length }
+      return { id: `b${i}`, file: b.file, name: b.name, lang: b.lang, count: b.songs.length, wanted: isWantedBook(b.file, b.name, b.lang) }
     })
     const list: ScannedBible[] = []
     for (const [i, b] of found.bibles.entries()) {
       scanned.set(`t${i}`, { bible: b })
       const { name, nameEn, lang, license, books: n, chapters, verses, partial } = describe({ id: '', ...b }, true)
-      list.push({ id: `t${i}`, file: b.source, name, nameEn, lang, license, books: n, chapters, verses, partial, exists: !!(await bibles.existing(b)) })
+      list.push({ id: `t${i}`, file: b.source, name, nameEn, lang, license, books: n, chapters, verses, partial, wanted: isWanted(b.source, b.name), exists: !!(await bibles.existing(b)) })
     }
     return { books, bibles: list, failed: found.failed }
   })
@@ -190,6 +195,36 @@ function start(): void {
     if (translations.length) void bibles.warm().catch(console.error)
     scanned.clear()
     return { songs: store.data.songs, added: added.length, duplicates, translations }
+  })
+  ipcMain.handle('backup:save', async (): Promise<string | null> => {
+    if (!operator) return null
+    const r = await dialog.showSaveDialog(operator, {
+      defaultPath: join(app.getPath('documents'), `Svitlo ${new Date().toISOString().slice(0, 10)}.svitlo`),
+      filters: [{ name: 'Svitlo', extensions: ['svitlo'] }]
+    })
+    if (r.canceled || !r.filePath) return null
+    await writeBackup(r.filePath, store.data, join(userData, 'bibles'))
+    return r.filePath
+  })
+  ipcMain.handle('backup:restore', async (): Promise<Library | null> => {
+    const [path] = await pick('Svitlo', ['svitlo'], false)
+    if (!path) return null
+    const copy = readBackup(path)
+    // Помилково вибрану копію можна буде скасувати.
+    mkdirSync(join(userData, 'backups'), { recursive: true })
+    await writeBackup(join(userData, 'backups', `before-restore-${Date.now()}.svitlo`), store.data, join(userData, 'bibles'))
+    await restoreBibles(join(userData, 'bibles'), copy.bibles)
+    bibles.forget()
+    // Екрани належать цьому комп'ютеру, а не копії.
+    const settings = { ...defaultSettings, ...copy.library.settings, outputs: store.data.settings.outputs }
+    await store.save({ ...copy.library, settings })
+    setLang(settings.lang)
+    void bibles.warm().catch(console.error)
+    return store.data
+  })
+  ipcMain.handle('data:open', async () => {
+    const error = await shell.openPath(userData)
+    if (error) throw new Error(error)
   })
   ipcMain.handle('notices', () => notices.splice(0))
   ipcMain.handle('bible:remove', (_e, id: string) => bibles.remove(id))
@@ -237,7 +272,7 @@ function start(): void {
       outputs.closeAll()
     })
     load(operator, 'index')
-    outputs.restore()
+    if (store.data.settings.restoreOutputs) outputs.restore()
   }
 
   createOperator()

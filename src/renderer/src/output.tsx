@@ -22,13 +22,13 @@ function Confidence({ live }: { live: LiveState }) {
   return (
     <div className="confidence">
       <header>
-        <span>{new Date(now).toLocaleTimeString('uk', { hour: '2-digit', minute: '2-digit' })}</span>
-        {(live.timer.running || live.timer.accumulatedMs > 0) && <TimerText timer={live.timer} />}
+        <span>{live.stage.clock && new Date(now).toLocaleTimeString('uk', { hour: '2-digit', minute: '2-digit' })}</span>
+        {live.stage.timer && (live.timer.running || live.timer.accumulatedMs > 0) && <TimerText timer={live.timer} />}
       </header>
       <div className="now"><TextView text={words(live.slide)} footer="" theme={stageTheme} /></div>
-      <div className="then">{words(live.next)}</div>
+      {live.stage.next && <div className="then">{words(live.next)}</div>}
       {live.blackout && <div className="black on" />}
-      {live.alert && !live.blackout && (
+      {live.alert && live.alert.target !== 'main' && !live.blackout && (
         <div className="note" style={{ color: live.alert.textColor, background: live.alert.background }}>
           {live.alert.text}
         </div>
