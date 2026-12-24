@@ -1,6 +1,6 @@
 {
   "name": "svitlo",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "Програма для показу пісень, Біблії та медіа на служінні",
   "main": "out/main/index.js",

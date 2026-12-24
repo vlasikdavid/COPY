@@ -182,6 +182,8 @@ const AFTER: [string, Build][] = [
 ]
 
 interface Rule {
+  /** Дешева перевірка: чи є в тексті назва книги. Складні вирази рушій компілює довго, тому лише за потреби. */
+  gate?: RegExp
   re: RegExp
   build: (m: RegExpExecArray, last: Heard | null) => Heard | null
 }
@@ -192,8 +194,10 @@ const E = '(?![\\p{L}\\d])'
 
 const RULES: Rule[] = []
 const addBook = (pattern: string, book: (m: RegExpExecArray) => number, groups: number, vague: boolean, penalty = 0): void => {
+  const gate = new RegExp(` ${pattern.replace(/^#\(\[1-3\]\).*\{0,6\} /, '')}`, 'u')
   for (const [after, build] of AFTER) {
     RULES.push({
+      gate,
       re: new RegExp(`${B}${pattern}${after}${E}`, flags),
       build: (m) => {
         const r = build(m.slice(groups) as unknown as RegExpExecArray)
@@ -208,6 +212,7 @@ const addBook = (pattern: string, book: (m: RegExpExecArray) => number, groups: 
   }
   // «шістнадцятий вірш третього розділу Євангелія від Івана»
   RULES.push({
+    gate,
     re: new RegExp(`${B}#(\\d+)${RANGE} ${VS}(?: ${FILL}){0,2} #(\\d+) ${CH}(?: ${FILL}){0,4} ${pattern}${E}`, flags),
     build: (m) => ({
       book: book(m.slice(3) as unknown as RegExpExecArray), chapter: Number(m[3]), from: Number(m[1]), to: Number(m[2] ?? m[1]), confidence: 0.95 - penalty
@@ -276,7 +281,9 @@ export class ReferenceListener {
     let last = this.last
     // Довші правила стоять раніше: перекриті ними збіги відкидаємо.
     const taken: [number, number][] = []
-    const matches = RULES.flatMap((r, rule) => [...text.matchAll(r.re)].map((m) => ({ m: m as RegExpExecArray, r, rule })))
+    if (!text.includes('#') && !/наступн|попередн/.test(text)) return []
+    const padded = ` ${text}`
+    const matches = RULES.filter((r) => !r.gate || r.gate.test(padded)).flatMap((r, rule) => [...text.matchAll(r.re)].map((m) => ({ m: m as RegExpExecArray, r, rule })))
       .map((x) => ({ ...x, start: x.m.index, end: x.m.index + x.m[0].length }))
       .sort((a, b) => b.end - b.start - (a.end - a.start) || a.rule - b.rule)
     const chosen: typeof matches = []
