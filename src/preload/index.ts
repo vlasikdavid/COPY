@@ -10,11 +10,11 @@ function listen<T>(channel: string, cb: (payload: T) => void): () => void {
 const api: SvitloApi = {
   loadLibrary: () => ipcRenderer.invoke('library:load'),
   saveLibrary: (patch) => ipcRenderer.invoke('library:save', patch),
-  importSongs: () => ipcRenderer.invoke('songs:import'),
+  importModules: (source) => ipcRenderer.invoke('modules:import', source),
   importMedia: () => ipcRenderer.invoke('media:import'),
   deleteMedia: (file) => ipcRenderer.invoke('media:delete', file),
   translations: () => ipcRenderer.invoke('bible:list'),
-  importTranslation: () => ipcRenderer.invoke('bible:import'),
+  removeTranslation: (id) => ipcRenderer.invoke('bible:remove', id),
   chapter: (t, b, c) => ipcRenderer.invoke('bible:chapter', t, b, c),
   searchBible: (t, q) => ipcRenderer.invoke('bible:search', t, q),
   getLive: () => ipcRenderer.invoke('live:get'),

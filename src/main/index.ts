@@ -1,9 +1,9 @@
-import { readFile } from 'node:fs/promises'
-import { basename, extname, join } from 'node:path'
+import { join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, session } from 'electron'
 import { emptyLive } from '../shared/defaults'
-import type { Library, LiveState, MediaItem, OutputRole } from '../shared/types'
+import type { ImportResult, Library, LiveState, MediaItem, OutputRole, TranslationInfo } from '../shared/types'
 import { Bibles } from './bibles'
+import { importPaths } from './import'
 import { importFile, MEDIA_EXTENSIONS, removeFile, serve } from './media'
 import { Outputs } from './outputs'
 import { Store } from './store'
@@ -80,15 +80,21 @@ function start(): void {
     if (patch.settings) patch.settings = { ...patch.settings, outputs: store.data.settings.outputs }
     return store.save(patch)
   })
-  ipcMain.handle('songs:import', async () => {
-    const files = await pick('Тексти пісень', ['txt'], true)
-    return Promise.all(
-      files.map(async (f) => ({
-        title: basename(f, extname(f)),
-        text: (await readFile(f, 'utf8')).replace(/^\uFEFF/, '').trim()
-      }))
-    )
+  ipcMain.handle('modules:import', async (_e, source: 'songs' | 'bible' | 'folder'): Promise<ImportResult | null> => {
+    let paths: string[] = []
+    if (source === 'songs') paths = await pick('Пісні та пісенники', ['vbm', 'txt', 'zip'], true)
+    else if (source === 'bible') paths = await pick('Переклади Біблії', ['sqlite3', 'SQLite3', 'zip', 'ini', 'json'], true)
+    else if (operator) {
+      const r = await dialog.showOpenDialog(operator, { properties: ['openDirectory'], message: 'Виберіть теку VisioBible або її теку Modules' })
+      paths = r.canceled ? [] : r.filePaths
+    }
+    if (!paths.length) return null
+    const found = await importPaths(paths)
+    const translations: TranslationInfo[] = []
+    for (const b of found.bibles) translations.push(await bibles.add(b))
+    return { songs: found.songs, translations, failed: found.failed }
   })
+  ipcMain.handle('bible:remove', (_e, id: string) => bibles.remove(id))
   ipcMain.handle('media:import', async () => {
     const out: MediaItem[] = []
     for (const f of await pick('Зображення та відео', MEDIA_EXTENSIONS, true)) out.push(await importFile(mediaDir, f))
@@ -96,10 +102,6 @@ function start(): void {
   })
   ipcMain.handle('media:delete', (_e, file: string) => removeFile(mediaDir, file))
   ipcMain.handle('bible:list', () => bibles.list())
-  ipcMain.handle('bible:import', async () => {
-    const [file] = await pick('Переклад Біблії', ['json'], false)
-    return file ? bibles.add(file) : null
-  })
   ipcMain.handle('bible:chapter', (_e, t: string, b: number, c: number) => bibles.chapter(t, b, c))
   ipcMain.handle('bible:search', (_e, t: string, q: string) => bibles.search(t, q))
   ipcMain.handle('live:get', () => live)

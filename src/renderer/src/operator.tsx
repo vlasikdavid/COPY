@@ -1,9 +1,9 @@
 import { AlarmClock, BookOpen, Image, ListMusic, Megaphone, MonitorUp, Music, Palette, Pencil, Plus, Settings as Gear, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import type { Library, LiveState, OutputsState, PlanItem, Song, TranslationInfo } from '../../shared/types'
+import type { ImportedSong, ImportResult, Library, LiveState, OutputsState, PlanItem, Song, TranslationInfo } from '../../shared/types'
 import { buildDeck, type DeckSlide, type Open } from './deck'
-import { AlertDialog, OutputsDialog, SettingsDialog, SongDialog, TextDialog, ThemesDialog, TimerDialog } from './dialogs'
+import { AlertDialog, ImportedDialog, OutputsDialog, SettingsDialog, SongDialog, TextDialog, ThemesDialog, TimerDialog } from './dialogs'
 import { BibleTab, MediaTab, PlanTab, SongsTab, type Tab } from './library'
 import { LiveView, Thumb, TimerText } from './slides'
 import { Empty } from './ui'
@@ -12,6 +12,7 @@ import './operator.css'
 
 type DialogState =
   | { kind: 'themes' | 'timer' | 'alert' | 'outputs' | 'settings' }
+  | { kind: 'imported'; result: ImportResult; added: number }
   | { kind: 'song'; song: Song | null }
   | { kind: 'text'; item: Extract<PlanItem, { kind: 'text' }> | null }
 
@@ -80,6 +81,28 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
       offOutputs()
     }
   }, [])
+
+  const importFrom = async (source: 'songs' | 'bible' | 'folder'): Promise<void> => {
+    try {
+      const r = await window.svitlo.importModules(source)
+      if (!r) return
+      // Повторний імпорт того самого пісенника не створює копій.
+      const id = (s: ImportedSong): string => JSON.stringify([s.book ?? '', s.number ?? '', s.title, s.text])
+      const known = new Set(lib.songs.map(id))
+      const songs: Song[] = []
+      for (const s of r.songs) {
+        if (known.has(id(s))) continue
+        known.add(id(s))
+        songs.push({ ...s, id: crypto.randomUUID(), themeId: null })
+      }
+      if (songs.length) save({ songs: [...lib.songs, ...songs] })
+      if (r.translations.length) await reload()
+      if (songs.length === 1) setOpen({ kind: 'song', songId: songs[0].id })
+      setDialog({ kind: 'imported', result: r, added: songs.length })
+    } catch (e) {
+      fail(e)
+    }
+  }
 
   const setOpen = useCallback((o: Open, plan?: string) => {
     setOpenState(o)
@@ -221,8 +244,8 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
         </div>
         <div className="tab-body" role="tabpanel">
           {tab === 'plan' && <PlanTab {...props} planId={planId} editText={(item) => setDialog({ kind: 'text', item })} />}
-          {tab === 'songs' && <SongsTab {...props} editSong={(s) => setDialog({ kind: 'song', song: s })} />}
-          {tab === 'bible' && <BibleTab {...props} translations={translations} reload={reload} />}
+          {tab === 'songs' && <SongsTab {...props} importFrom={(f) => void importFrom(f)} editSong={(s) => setDialog({ kind: 'song', song: s })} />}
+          {tab === 'bible' && <BibleTab {...props} importFrom={(f) => void importFrom(f)} translations={translations} reload={reload} />}
           {tab === 'media' && <MediaTab {...props} />}
         </div>
       </aside>
@@ -285,7 +308,8 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
       {dialog?.kind === 'timer' && <TimerDialog timer={live.timer} updateLive={update} onClose={close} />}
       {dialog?.kind === 'alert' && <AlertDialog live={live} updateLive={update} onClose={close} />}
       {dialog?.kind === 'outputs' && <OutputsDialog outputs={outputs} onClose={close} />}
-      {dialog?.kind === 'settings' && <SettingsDialog lib={lib} save={save} onClose={close} />}
+      {dialog?.kind === 'settings' && <SettingsDialog lib={lib} save={save} importFolder={() => void importFrom('folder')} onClose={close} />}
+      {dialog?.kind === 'imported' && <ImportedDialog result={dialog.result} added={dialog.added} onClose={close} />}
       {error && <div className="toast" role="alert"><span>{error}</span><button className="icon" aria-label="Закрити" onClick={() => setError('')}><X size={16} /></button></div>}
     </div>
   )

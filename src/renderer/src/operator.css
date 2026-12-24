@@ -110,6 +110,8 @@ input[type='checkbox'] { width: 17px; height: 17px; accent-color: var(--accent);
 }
 .row b, .row small { display: block; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
 .row small { color: var(--muted); font-size: 12.5px; }
+.row .num { display: inline-block; min-width: 2.2em; margin-right: 6px; color: var(--accent); font-variant-numeric: tabular-nums; }
+.list li { content-visibility: auto; contain-intrinsic-height: auto 54px; flex: none; }
 .row small.wrap { white-space: normal; }
 .plan { counter-reset: n; }
 .plan li { counter-increment: n; cursor: grab; }

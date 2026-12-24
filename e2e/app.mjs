@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { _electron } from 'playwright-core'
 
 const dir = mkdtempSync(join(tmpdir(), 'svitlo-e2e-'))
@@ -218,20 +219,47 @@ await step('план зберігається після перезапуску'
   await page.locator('.slide.live.in-range').waitFor()
 })
 
-await step('імпорт .txt і помилка в перекладі', async () => {
+await step('імпорт .txt, теки з модулями та помилка в перекладі', async () => {
+  const done = () => page.getByRole('button', { name: 'Готово' }).click()
   const txt = join(dir, 'Нова.txt')
-  const bad = join(dir, 'bad.json')
   writeFileSync(txt, '\uFEFFРядок один\r\n\r\nРядок два')
-  writeFileSync(bad, '{"books":[]}')
   await page.getByRole('tab', { name: 'Пісні' }).click()
   await pick(app, [txt])
   await page.getByRole('button', { name: 'Імпорт' }).click()
+  await page.getByText('Додано пісень: 1').waitFor()
+  await done()
   await page.getByRole('heading', { name: 'Нова' }).waitFor()
   assert.equal(await page.locator('.slide').count(), 2)
+
+  const mod = join(dir, 'Modules', 'TP')
+  mkdirSync(mod, { recursive: true })
+  writeFileSync(join(mod, 'bibleqt.ini'), 'BibleName = Наш переклад\nBibleShortName = НП\nChapterSign = <h4>\nVerseSign = <p>\nPathName = j.htm\nFullName = Від Івана\nChapterQty = 21\n')
+  writeFileSync(join(mod, 'j.htm'), '<h4>1</h4><p>1 На початку було Слово')
+  const db = new DatabaseSync(join(dir, 'Modules', 'other.SQLite3'))
+  db.exec("CREATE TABLE info (name TEXT, value TEXT); CREATE TABLE verses (book_number NUMERIC, chapter NUMERIC, verse NUMERIC, text TEXT); INSERT INTO info VALUES ('description','Друга база'); INSERT INTO verses VALUES (500,1,1,'Слово з бази')")
+  db.close()
+  await pick(app, [join(dir, 'Modules')])
+  await page.getByRole('button', { name: 'Налаштування' }).click()
+  await page.getByRole('button', { name: 'Вибрати теку VisioBible' }).click()
+  await page.getByText('Друга база').waitFor()
+  await shot(page, 'imported')
+  await done()
   await page.getByRole('tab', { name: 'Біблія' }).click()
+  for (const [name, text] of [['Друга база', 'Слово з бази'], ['Наш переклад', 'На початку було Слово']]) {
+    await page.getByLabel('Переклад', { exact: true }).selectOption({ label: name })
+    await page.getByRole('button', { name: 'Івана', exact: true }).click()
+    await page.locator('.slide').getByText(text).waitFor()
+  }
+  page.once('dialog', (d) => d.accept())
+  await page.getByRole('button', { name: 'Видалити переклад' }).click()
+  await page.getByRole('option', { name: 'Наш переклад' }).waitFor({ state: 'detached' })
+
+  const bad = join(dir, 'bad.json')
+  writeFileSync(bad, '{"books":[]}')
   await pick(app, [bad])
-  await page.getByRole('button', { name: /Додати переклад/ }).click()
-  await page.getByRole('alert').getByText('66 книг').waitFor()
+  await page.getByRole('button', { name: 'Додати переклад' }).click()
+  await page.getByText('66 книг').waitFor()
+  await done()
 })
 
 await app.close()

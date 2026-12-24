@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { Bibles } from '../src/main/bibles'
+import { readJsonBible } from '../src/main/import/bibles'
 import { serve } from '../src/main/media'
 import { Store } from '../src/main/store'
 import { BOOKS, findBook, formatRef, parseBibleFile, parseRef } from '../src/shared/bible'
@@ -69,7 +70,7 @@ describe('тексти Біблії', () => {
     const file = join(dir, 'мій.json')
     writeFileSync(file, JSON.stringify({ books: BOOKS.map(() => ({ chapters: [{ chapter: 1, verses: [{ verse: 2, text: 'б' }] }] })) }))
     const b = new Bibles('resources/bibles', join(dir, 'own'))
-    const t = await b.add(file)
+    const t = await b.add(readJsonBible(readFileSync(file), 'мій'))
     expect(t.name).toBe('мій')
     expect(await b.chapter(t.id, 0, 1)).toEqual(['', 'б'])
     expect(() => parseBibleFile({ books: [] }, 'x')).toThrow()

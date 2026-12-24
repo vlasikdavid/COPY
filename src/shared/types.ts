@@ -5,6 +5,18 @@ export interface Song {
   /** Слайди розділені порожнім рядком; перший рядок блоку може бути міткою: [Куплет 1] */
   text: string
   themeId: string | null
+  /** Номер у пісеннику та назва пісенника */
+  number?: string
+  book?: string
+}
+
+export type ImportedSong = Omit<Song, 'id' | 'themeId'>
+
+export interface ImportResult {
+  songs: ImportedSong[]
+  translations: TranslationInfo[]
+  /** Файли, які не вдалося прочитати, з поясненням */
+  failed: string[]
 }
 
 export interface MediaItem {
@@ -156,11 +168,12 @@ export interface BibleHit {
 export interface SvitloApi {
   loadLibrary(): Promise<Library>
   saveLibrary(patch: Partial<Library>): Promise<void>
-  importSongs(): Promise<{ title: string; text: string }[]>
+  /** songs і bible: вибір файлів; folder: тека з модулями VisioBible */
+  importModules(source: 'songs' | 'bible' | 'folder'): Promise<ImportResult | null>
   importMedia(): Promise<MediaItem[]>
   deleteMedia(file: string): Promise<void>
   translations(): Promise<TranslationInfo[]>
-  importTranslation(): Promise<TranslationInfo | null>
+  removeTranslation(id: string): Promise<void>
   chapter(translation: string, book: number, chapter: number): Promise<string[]>
   searchBible(translation: string, query: string): Promise<BibleHit[]>
   getLive(): Promise<LiveState>

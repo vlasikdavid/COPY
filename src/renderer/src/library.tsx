@@ -7,6 +7,7 @@ import { planTitle, type Open } from './deck'
 import { mediaUrl } from './slides'
 import { Empty } from './ui'
 
+export type ImportFrom = (source: 'songs' | 'bible' | 'folder') => void
 export type Tab = 'plan' | 'songs' | 'bible' | 'media'
 
 interface Props {
@@ -16,6 +17,8 @@ interface Props {
   setOpen: (o: Open, planId?: string) => void
   fail: (e: unknown) => void
 }
+
+const order = new Intl.Collator('uk', { numeric: true })
 
 const KIND = { song: 'Пісня', bible: 'Біблія', media: 'Медіа', text: 'Оголошення' }
 
@@ -87,44 +90,42 @@ export function PlanTab({ lib, save, setOpen, planId, editText }: Props & {
   )
 }
 
-export function SongsTab({ lib, save, open, setOpen, editSong, fail }: Props & { editSong: (s: Song | null) => void }) {
+export function SongsTab({ lib, open, setOpen, editSong, importFrom }: Props & { editSong: (s: Song | null) => void; importFrom: ImportFrom }) {
   const [query, setQuery] = useState('')
+  const [book, setBook] = useState('')
   const index = useMemo(
     () =>
       [...lib.songs]
-        .sort((a, b) => a.title.localeCompare(b.title, 'uk'))
+        .sort((a, b) => order.compare(a.book ?? '', b.book ?? '') || order.compare(a.number ?? '', b.number ?? '') || order.compare(a.title, b.title))
+        .filter((s) => !book || s.book === book)
         .map((song) => ({ song, title: normalize(song.title), all: normalize(`${song.title} ${song.author} ${song.text}`) })),
-    [lib.songs]
+    [lib.songs, book]
   )
+  const books = useMemo(() => [...new Set(lib.songs.map((s) => s.book).filter((b) => b !== undefined))].sort(order.compare), [lib.songs])
   const q = normalize(query)
-  const found = q
-    ? index.filter((s) => s.all.includes(q)).sort((a, b) => Number(b.title.includes(q)) - Number(a.title.includes(q)))
-    : index
-  const importTxt = async (): Promise<void> => {
-    try {
-      const files = await window.svitlo.importSongs()
-      if (!files.length) return
-      const songs = files.map((f) => ({ id: crypto.randomUUID(), author: '', themeId: null, ...f }))
-      save({ songs: [...lib.songs, ...songs] })
-      setOpen({ kind: 'song', songId: songs[0].id })
-    } catch (e) {
-      fail(e)
-    }
-  }
+  // Спершу номер пісні, далі назва, далі слова.
+  const rank = (s: (typeof index)[number]): number => (s.song.number === q ? 0 : s.title.startsWith(q) ? 1 : s.title.includes(q) ? 2 : 3)
+  const found = q ? index.filter((s) => s.song.number === q || s.all.includes(q)).sort((a, b) => rank(a) - rank(b)) : index
   return (
     <>
-      <input type="search" placeholder="Назва або слова пісні" aria-label="Пошук пісень" value={query} onChange={(e) => setQuery(e.target.value)} />
+      <input type="search" placeholder="Номер, назва або слова пісні" aria-label="Пошук пісень" value={query} onChange={(e) => setQuery(e.target.value)} />
       <div className="tools">
         <button onClick={() => editSong(null)}><Plus size={16} />Нова пісня</button>
-        <button className="quiet end" title="Текстові файли .txt: один файл, одна пісня" onClick={() => void importTxt()}><FileUp size={16} />Імпорт</button>
+        <button className="quiet end" title="Пісенники VisioBible .vbm або тексти .txt" onClick={() => importFrom('songs')}><FileUp size={16} />Імпорт</button>
       </div>
+      {books.length > 0 && (
+        <select aria-label="Пісенник" value={book} onChange={(e) => setBook(e.target.value)}>
+          <option value="">Усі пісенники</option>
+          {books.map((b) => <option key={b} value={b}>{b}</option>)}
+        </select>
+      )}
       {found.length === 0 && <Empty title={q ? 'Нічого не знайдено' : 'Пісень ще немає'} />}
       <ul className="list">
         {found.map(({ song }) => (
           <li key={song.id} className={open?.kind === 'song' && open.songId === song.id ? 'selected' : ''}>
             <button className="row" onClick={() => setOpen({ kind: 'song', songId: song.id })} onDoubleClick={() => editSong(song)}>
-              <b>{song.title}</b>
-              <small>{song.author}</small>
+              <b>{song.number && <span className="num">{song.number}</span>}{song.title}</b>
+              <small>{[song.author, !book && song.book].filter(Boolean).join(', ')}</small>
             </button>
           </li>
         ))}
@@ -133,7 +134,8 @@ export function SongsTab({ lib, save, open, setOpen, editSong, fail }: Props & {
   )
 }
 
-export function BibleTab({ lib, save, open, setOpen, fail, translations, reload }: Props & {
+export function BibleTab({ lib, save, open, setOpen, fail, translations, reload, importFrom }: Props & {
+  importFrom: ImportFrom
   translations: TranslationInfo[]
   reload: () => Promise<void>
 }) {
@@ -158,12 +160,18 @@ export function BibleTab({ lib, save, open, setOpen, fail, translations, reload 
 
   const go = (book: number, chapter: number, from: number | null = null, to: number | null = null): void =>
     setOpen({ kind: 'bible', translation, book, chapter, from, to })
-  const add = async (): Promise<void> => {
+  const current = translations.find((t) => t.id === translation)
+  const remove = async (): Promise<void> => {
+    if (!current || !confirm(`Видалити переклад «${current.name}» з програми?`)) return
     try {
-      const t = await window.svitlo.importTranslation()
-      if (!t) return
+      await window.svitlo.removeTranslation(current.id)
+      const next = translations.find((t) => t.id !== current.id)!.id
+      save({
+        settings: { ...lib.settings, translation: next },
+        plan: lib.plan.map((p) => (p.kind === 'bible' && p.translation === current.id ? { ...p, translation: next } : p))
+      })
+      if (at) setOpen({ ...at, translation: next })
       await reload()
-      save({ settings: { ...lib.settings, translation: t.id } })
     } catch (e) {
       fail(e)
     }
@@ -189,7 +197,8 @@ export function BibleTab({ lib, save, open, setOpen, fail, translations, reload 
         >
           {translations.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
         </select>
-        <button className="icon" aria-label="Додати переклад із файлу JSON" title="Додати переклад із файлу JSON" onClick={() => void add()}><FileUp size={16} /></button>
+        {current?.custom && <button className="icon" aria-label="Видалити переклад" title="Видалити переклад" onClick={() => void remove()}><Trash2 size={16} /></button>}
+        <button className="icon" aria-label="Додати переклад" title="Додати переклад: MyBible .SQLite3, BibleQuote .zip або bibleqt.ini, JSON" onClick={() => importFrom('bible')}><FileUp size={16} /></button>
       </div>
       {hits ? (
         <>

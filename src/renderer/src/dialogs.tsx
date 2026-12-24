@@ -1,8 +1,8 @@
-import { Copy, Monitor, Plus, Trash2 } from 'lucide-react'
+import { Copy, FolderInput, Monitor, Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { parseSong } from '../../shared/text'
 import { pauseTimer, resetTimer, startTimer } from '../../shared/timer'
-import type { Alert, Background, Library, LiveState, OutputRole, OutputsState, PlanItem, Song, Theme, Timer, Transition } from '../../shared/types'
+import type { Alert, Background, ImportResult, Library, LiveState, OutputRole, OutputsState, PlanItem, Song, Theme, Timer, Transition } from '../../shared/types'
 import { resolveTheme } from './deck'
 import { Thumb, TimerText } from './slides'
 import { Check, Empty, Field, Modal, Segmented } from './ui'
@@ -37,6 +37,7 @@ export function SongDialog({ song, lib, onSave, onDelete, onClose }: {
     >
       <div className="columns">
         <Field label="Назва"><input autoFocus value={draft.title} onChange={(e) => set({ title: e.target.value })} /></Field>
+        <Field label="Номер"><input value={draft.number ?? ''} onChange={(e) => set({ number: e.target.value.trim() || undefined })} /></Field>
         <Field label="Автор"><input value={draft.author} onChange={(e) => set({ author: e.target.value })} /></Field>
         <Field label="Тема">
           <select value={draft.themeId ?? ''} onChange={(e) => set({ themeId: e.target.value || null })}>
@@ -283,7 +284,7 @@ export function OutputsDialog({ outputs, onClose }: { outputs: OutputsState; onC
   )
 }
 
-export function SettingsDialog({ lib, save, onClose }: { lib: Library; save: Save; onClose: () => void }) {
+export function SettingsDialog({ lib, save, importFolder, onClose }: { lib: Library; save: Save; importFolder: () => void; onClose: () => void }) {
   const s = lib.settings
   const set = (p: Partial<typeof s>): void => save({ settings: { ...s, ...p } })
   return (
@@ -295,6 +296,9 @@ export function SettingsDialog({ lib, save, onClose }: { lib: Library; save: Sav
       )}
       <h3>Керування</h3>
       <Check label="Показувати слайд лише подвійним натисканням" checked={s.safeMode} onChange={(safeMode) => set({ safeMode })} />
+      <h3>Перенесення з VisioBible</h3>
+      <div className="tools"><button onClick={importFolder}><FolderInput size={16} />Вибрати теку VisioBible</button></div>
+      <p className="hint">Програма знайде в ній пісенники й переклади Біблії та скопіює їх до себе. Тека не зміниться.</p>
       <h3>Клавіші</h3>
       <dl className="keys">
         <dt>→ або пробіл</dt><dd>наступний слайд</dd>
@@ -303,6 +307,21 @@ export function SettingsDialog({ lib, save, onClose }: { lib: Library; save: Sav
         <dt>C</dt><dd>прибрати текст</dd>
         <dt>Alt + ↑ ↓</dt><dd>перемістити вибране в плані</dd>
       </dl>
+    </Modal>
+  )
+}
+
+export function ImportedDialog({ result, added, onClose }: { result: ImportResult; added: number; onClose: () => void }) {
+  const { songs, translations, failed } = result
+  const skipped = songs.length - added
+  return (
+    <Modal title="Імпорт" onClose={onClose} footer={<button className="primary end" onClick={onClose}>Готово</button>}>
+      {songs.length + translations.length === 0 && <p>Пісенників і перекладів Біблії тут не знайдено.</p>}
+      {songs.length > 0 && <p>Додано пісень: {added}{skipped > 0 && `. Уже були в бібліотеці: ${skipped}`}</p>}
+      {translations.length > 0 && (
+        <div><h3>Переклади Біблії</h3><ul>{translations.map((t) => <li key={t.id}>{t.name}</li>)}</ul></div>
+      )}
+      {failed.length > 0 && <div><h3>Не вдалося прочитати</h3><ul className="hint">{failed.map((f, i) => <li key={i}>{f}</li>)}</ul></div>}
     </Modal>
   )
 }

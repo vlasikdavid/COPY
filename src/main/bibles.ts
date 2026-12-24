@@ -1,8 +1,7 @@
 import { existsSync, readdirSync } from 'node:fs'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { randomUUID } from 'node:crypto'
-import { basename, extname, join } from 'node:path'
-import { parseBibleFile } from '../shared/bible'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { basename, join } from 'node:path'
 import { normalize } from '../shared/text'
 import type { BibleFile, BibleHit, TranslationInfo } from '../shared/types'
 
@@ -47,12 +46,21 @@ export class Bibles {
     return out
   }
 
-  async add(file: string): Promise<TranslationInfo> {
-    const parsed = parseBibleFile(JSON.parse(await readFile(file, 'utf8')), basename(file, extname(file)))
-    const id = `own-${randomUUID().slice(0, 8)}`
+  /** Повторний імпорт перекладу з тією самою назвою замінює попередній. */
+  async add(parsed: Omit<BibleFile, 'id'>): Promise<TranslationInfo> {
+    const id = `own-${createHash('sha256').update(parsed.name).digest('hex').slice(0, 10)}`
     await mkdir(this.custom, { recursive: true })
     await writeFile(join(this.custom, `${id}.json`), JSON.stringify({ id, ...parsed }))
+    this.cache.delete(id)
+    this.index.delete(id)
     return { id, short: parsed.short, name: parsed.name, lang: parsed.lang, custom: true }
+  }
+
+  async remove(id: string): Promise<void> {
+    if (!id.startsWith('own-')) return
+    await rm(join(this.custom, `${basename(id)}.json`), { force: true })
+    this.cache.delete(id)
+    this.index.delete(id)
   }
 
   async chapter(id: string, book: number, chapter: number): Promise<string[]> {
