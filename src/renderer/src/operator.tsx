@@ -1,12 +1,15 @@
 import { setLang, t } from '../../shared/i18n'
-import { AlarmClock, BookOpen, Image, ListMusic, Megaphone, MonitorUp, Music, Palette, Pencil, Plus, Presentation, Settings as Gear, Trash2, X } from 'lucide-react'
+import { AlarmClock, BookOpen, Image, ListMusic, Megaphone, MonitorUp, Music, Palette, Pencil, Plus, Presentation, Search, Settings as Gear, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { BibleOpen, CustomDeck, HistoryItem, ImportResult, ImportScan, Library, LiveState, MediaItem, OutputsState, PlanItem, Song, TranslationInfo } from '../../shared/types'
 import { formatRef } from '../../shared/bible'
+import { indexSongs } from '../../shared/search'
+import { normalize } from '../../shared/text'
 import { buildDeck, idleBackdrop, type Chapter, type DeckSlide, type Open } from './deck'
 import { newDeck, SlideEditor } from './editor'
 import { useLang } from './lang'
+import { QuickSearch } from './quick-search'
 import { ListeningPanel, useListening, type Detection } from './listening'
 import { AlertDialog, ImportDialog, OutputsDialog, SettingsDialog, SongDialog, SpeechDialog, TextDialog, ThemesDialog, TimerDialog, TranslationsDialog } from './dialogs'
 import { BibleTab, DecksTab, MediaTab, PlanTab, SongsTab, type Tab } from './library'
@@ -16,7 +19,7 @@ import './slide.css'
 import './operator.css'
 
 type DialogState =
-  | { kind: 'themes' | 'timer' | 'alert' | 'outputs' | 'settings' | 'speech' }
+  | { kind: 'themes' | 'timer' | 'alert' | 'outputs' | 'settings' | 'speech' | 'search' }
   | { kind: 'deck'; deck: CustomDeck }
   | { kind: 'import'; scan: ImportScan }
   | { kind: 'translations' }
@@ -95,6 +98,12 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
       offOutputs()
     }
   }, [])
+
+  // Індекс пісень оновлюється після кожної зміни бібліотеки, у вільний час.
+  useEffect(() => {
+    const id = requestIdleCallback(() => indexSongs(lib.songs))
+    return () => cancelIdleCallback(id)
+  }, [lib.songs])
 
   const importFrom = async (source: 'songs' | 'bible' | 'folder'): Promise<void> => {
     try {
@@ -180,23 +189,27 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
     else if (dir === 1) show(Math.max(0, deck.slides.findIndex(inRange)))
   }
   // Показ місця, розділ якого ще завантажується: виконується, щойно слайди готові.
-  const [queued, setQueued] = useState<Open | null>(null)
+  const [queued, setQueued] = useState<{ open: Open; line?: string } | null>(null)
   useEffect(() => {
-    if (!queued || !deck || open !== queued) return
+    if (!queued || !deck || open !== queued.open) return
     setQueued(null)
-    const i = deck.slides.findIndex(inRange)
-    if (i >= 0) show(i)
+    const line = normalize(queued.line ?? '')
+    const i = open.kind !== 'bible' ? Math.max(0, line ? deck.slides.findIndex((s) => s.slide.type === 'text' && normalize(s.slide.text).includes(line)) : 0) : deck.slides.findIndex(inRange)
+    if (deck.slides[i]) show(i)
     else fail(t('main.thisTranslationDoesNotHave'))
   }, [queued, deck, open])
+  /** Відкриває і одразу показує залі. line: який рядок пісні шукали. */
+  const goLive = (o: Open, line?: string): void => {
+    setOpen(o)
+    setQueued({ open: o, line })
+  }
 
   const toOpen = (d: Detection): BibleOpen => ({
     kind: 'bible', translation: lib.settings.translation, book: d.book, chapter: d.chapter, from: d.from, to: d.to, together: d.from !== null && d.to! > d.from
   })
   const showDetection = (d: Detection): void => {
-    const o = toOpen(d)
     setTab('bible')
-    setOpen(o)
-    setQueued(o)
+    goLive(toOpen(d))
   }
   const listening = useListening(lib.settings, showDetection)
   useEffect(() => {
@@ -220,6 +233,11 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
     if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.code === 'KeyB') {
       e.preventDefault()
       if (!e.repeat) blackout()
+      return
+    }
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.code === 'KeyK') {
+      e.preventDefault()
+      if (!dialog) setDialog({ kind: 'search' })
       return
     }
     if (e.code === 'F2' && !dialog) {
@@ -343,7 +361,8 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
           {(live.timer.running || live.timer.accumulatedMs > 0) && <span className="mini-timer"><TimerText timer={live.timer} /></span>}
         </button>
         <button onClick={() => setDialog({ kind: 'alert' })}><Megaphone size={17} />{t('main.message')}</button>
-        <button className="end" onClick={() => setDialog({ kind: 'outputs' })}><MonitorUp size={17} />{t('main.screens')}</button>
+        <button className="end" title={t('search.keys')} onClick={() => setDialog({ kind: 'search' })}><Search size={17} />{t('search.title')}</button>
+        <button onClick={() => setDialog({ kind: 'outputs' })}><MonitorUp size={17} />{t('main.screens')}</button>
         <button onClick={() => setDialog({ kind: 'settings' })}><Gear size={17} />{t('main.settings')}</button>
       </nav>
 
@@ -356,7 +375,7 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
         <div className="tab-body" role="tabpanel">
           {tab === 'plan' && <PlanTab {...props} planId={planId} editText={(item) => setDialog({ kind: 'text', item })} />}
           {tab === 'songs' && <SongsTab {...props} importFrom={(f) => void importFrom(f)} editSong={(s) => setDialog({ kind: 'song', song: s })} />}
-          {tab === 'bible' && <BibleTab {...props} translations={translations} manage={() => setDialog({ kind: 'translations' })} />}
+          {tab === 'bible' && <BibleTab {...props} goLive={goLive} translations={translations} manage={() => setDialog({ kind: 'translations' })} />}
           {tab === 'decks' && <DecksTab {...props} edit={(deck) => setDialog({ kind: 'deck', deck: deck ?? newDeck() })} />}
           {tab === 'media' && <MediaTab {...props} />}
         </div>
@@ -433,6 +452,7 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
       {dialog?.kind === 'alert' && <AlertDialog live={live} updateLive={update} onClose={close} />}
       {dialog?.kind === 'outputs' && <OutputsDialog outputs={outputs} onClose={close} />}
       {dialog?.kind === 'settings' && <SettingsDialog lib={lib} save={save} importFolder={() => void importFrom('folder')} onClose={close} />}
+      {dialog?.kind === 'search' && <QuickSearch songs={lib.songs} translation={lib.settings.translation} onClose={close} fail={fail} onPick={(o, live, line) => { setTab(o.kind === 'bible' ? 'bible' : 'songs'); if (live) goLive(o, line); else setOpen(o); close() }} />}
       {dialog?.kind === 'speech' && <SpeechDialog lib={lib} save={save} onClose={close} />}
       {dialog?.kind === 'deck' && <SlideEditor deck={dialog.deck} media={lib.media} onSave={saveDeck} onDelete={lib.decks.some((d) => d.id === dialog.deck.id) ? deleteDeck : null} onImport={importMedia} onClose={close} />}
       {dialog?.kind === 'import' && <ImportDialog scan={dialog.scan} commit={commitImport} onClose={close} />}

@@ -387,6 +387,12 @@ export const uk = {
   'theme.page': 'Сторінка',
   'theme.scripture': 'Писання',
   'app.viewMenu': 'Вигляд',
+  'search.title': 'Швидкий пошук',
+  'search.placeholder': 'Пісня, рядок, Ів 3:16 або слова вірша',
+  'search.hint': '↑ ↓ вибір, Enter відкрити, Shift + Enter показати залі',
+  'search.reference': 'Місце в Біблії',
+  'search.keys': 'Ctrl/⌘ + K',
+  'search.enterAgain': 'Enter ще раз покаже перший вірш залі',
 }
 
 export type Key = keyof typeof uk

@@ -352,7 +352,8 @@ export function SettingsDialog({ lib, save, importFolder, onClose }: { lib: Libr
             <dt>B</dt><dd>{t('dialogs.blackScreen')}</dd>
             <dt>{t('dialogs.cOrF2')}</dt><dd>{t('dialogs.clearTheTextTheBackground')}</dd>
             <dt>Ctrl/⌘ + Shift + B</dt><dd>{t('dialogs.blackOutAllScreens')}</dd>
-            <dt>Alt + ↑ ↓</dt><dd>{t('dialogs.moveTheSelectedPlanItem')}</dd>
+            <dt>{t('search.keys')}</dt><dd>{t('search.title')}</dd>
+          <dt>Alt + ↑ ↓</dt><dd>{t('dialogs.moveTheSelectedPlanItem')}</dd>
           </dl>
       )}
     </Modal>

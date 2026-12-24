@@ -9,6 +9,12 @@ import { mapPlace } from '../shared/versification'
 import { inCatalog } from '../shared/catalog'
 import type { BibleFile, BibleHit, BibleStats, QuoteHit, TranslationInfo } from '../shared/types'
 
+interface Indexed {
+  hit: BibleHit
+  norm: string
+}
+const describeSource = (f: BibleFile): { books: BibleFile['books']; short: string } => ({ books: f.books, short: describe(f, f.id.startsWith('own-')).short })
+
 /** Початок слова замість цілого: «полюбив» і «полюбивши» вважаємо одним. */
 const stems = (s: string): string[] =>
   normalize(s).split(' ').filter((w) => w.length > 2).map((w) => w.slice(0, 5))
@@ -24,18 +30,23 @@ export function stats(books: BibleFile['books']): BibleStats {
   }
 }
 
+/** Підрахунок віршів обходить увесь переклад, тому робимо його раз на файл. */
+const counted = new WeakMap<BibleFile['books'], BibleStats>()
+
 export function describe(f: BibleFile, custom: boolean): TranslationInfo {
+  let size = counted.get(f.books)
+  if (!size) counted.set(f.books, (size = stats(f.books)))
   const c = inCatalog(f.source ?? '', f.name)
   return {
     id: f.id, short: custom && c ? c.uk.split(/ \(|,/)[0] : f.short, name: custom && c ? c.uk : f.name, nameEn: c?.en ?? f.name,
-    lang: f.lang, license: c?.license ?? 'unknown', custom, ...stats(f.books)
+    lang: f.lang, license: c?.license ?? 'unknown', custom, ...size
   }
 }
 
 export class Bibles {
   private cache = new Map<string, Promise<BibleFile>>()
   private quotes = new Map<string, { verses: BibleHit[]; postings: Map<string, number[]> }>()
-  private index = new Map<string, { hit: BibleHit; norm: string }[]>()
+  private index = new Map<string, Promise<Indexed[]>>()
 
   constructor(
     private builtin: string,
@@ -125,14 +136,14 @@ export class Bibles {
     if (words.length < 5) return null
     let q = this.quotes.get(id)
     if (!q) {
-      const { books } = await this.get(id)
+      const { books, short } = describeSource(await this.get(id))
       const verses: BibleHit[] = []
       const postings = new Map<string, number[]>()
       books.forEach((chapters, book) =>
         chapters.forEach((list, c) =>
           list.forEach((t, v) => {
             if (!t) return
-            const n = verses.push({ book, chapter: c + 1, verse: v + 1, text: t }) - 1
+            const n = verses.push({ translation: id, short, book, chapter: c + 1, verse: v + 1, text: t }) - 1
             for (const s of new Set(stems(t))) {
               const p = postings.get(s)
               if (p) p.push(n)
@@ -165,28 +176,53 @@ export class Bibles {
     return confidence >= 0.62 ? { ...q.verses[best], confidence: Math.min(0.99, confidence) } : null
   }
 
-  async search(id: string, query: string, limit = 100): Promise<BibleHit[]> {
-    const words = normalize(query).split(' ').filter(Boolean)
-    if (!words.length) return []
-    let idx = this.index.get(id)
-    if (!idx) {
-      const { books } = await this.get(id)
-      idx = books.flatMap((chapters, book) =>
-        chapters.flatMap((verses, c) =>
-          verses.flatMap((text, v) =>
-            text ? [{ hit: { book, chapter: c + 1, verse: v + 1, text }, norm: ` ${normalize(text)}` }] : []
+  /** Індекс будується частинами: інакше вікна завмирали б на пів секунди на кожен переклад. */
+  private build(id: string): Promise<Indexed[]> {
+    let p = this.index.get(id)
+    if (!p) {
+      p = (async () => {
+        const { books, short } = describeSource(await this.get(id))
+        const out: Indexed[] = []
+        for (const [book, chapters] of books.entries()) {
+          chapters.forEach((verses, c) =>
+            verses.forEach((text, v) => {
+              if (text) out.push({ hit: { translation: id, short, book, chapter: c + 1, verse: v + 1, text }, norm: ` ${normalize(text)}` })
+            })
           )
-        )
-      )
-      this.index.set(id, idx)
+          await new Promise((r) => setImmediate(r))
+        }
+        return out
+      })()
+      p.catch(() => this.index.delete(id))
+      this.index.set(id, p)
     }
+    return p
+  }
+
+  /** Готує пошук для всіх перекладів наперед: після запуску й після імпорту. */
+  async warm(): Promise<void> {
+    for (const t of await this.list()) await this.build(t.id)
+  }
+
+  /** Спершу точна фраза, потім вірші з усіма словами. */
+  async search(id: string, query: string, limit = 100): Promise<BibleHit[]> {
+    const q = normalize(query)
+    const words = q.split(' ').filter(Boolean)
+    if (!words.length) return []
+    const phrase: BibleHit[] = []
+    const loose: BibleHit[] = []
+    for (const { hit, norm } of await this.build(id)) {
+      if (norm.includes(` ${q}`)) phrase.push(hit)
+      else if (loose.length < limit && words.length > 1 && words.every((w) => norm.includes(` ${w}`))) loose.push(hit)
+      if (phrase.length >= limit) break
+    }
+    return [...phrase, ...loose].slice(0, limit)
+  }
+
+  async searchAll(first: string, query: string, limit = 100): Promise<BibleHit[]> {
+    const ids = (await this.list()).map((t) => t.id).sort((a, b) => Number(b === first) - Number(a === first))
     const out: BibleHit[] = []
-    for (const { hit, norm } of idx) {
-      if (words.every((w) => norm.includes(` ${w}`))) {
-        out.push(hit)
-        if (out.length >= limit) break
-      }
-    }
-    return out
+    for (const id of ids) out.push(...(await this.search(id, query, id === first ? limit : 20)))
+    return out.slice(0, limit * 2)
   }
 }

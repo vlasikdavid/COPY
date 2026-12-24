@@ -1,7 +1,8 @@
 import { getLang, t } from '../../shared/i18n'
 import { ChevronLeft, ChevronRight, FileUp, LibraryBig as Library2, Plus, StickyNote, Trash2 } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { BOOKS, bookName, bookShort, formatRef, parseRef } from '../../shared/bible'
+import { searchSongs, SHOWN } from '../../shared/search'
 import { normalize } from '../../shared/text'
 import type { BibleHit, CustomDeck, Library, PlanItem, Song, TranslationInfo } from '../../shared/types'
 import { planTitle, type Open } from './deck'
@@ -22,7 +23,7 @@ interface Props {
 const order = new Intl.Collator('uk', { numeric: true })
 
 /** Більше рядків список показує помітно повільніше */
-const LIMIT = 200
+const LIMIT = SHOWN
 
 const kinds = () => ({ song: t('library.song'), bible: t('main.bible'), media: t('main.media'), text: t('library.text'), deck: t('main.slides') })
 
@@ -99,19 +100,14 @@ export function PlanTab({ lib, save, setOpen, planId, editText }: Props & {
 export function SongsTab({ lib, open, setOpen, editSong, importFrom }: Props & { editSong: (s: Song | null) => void; importFrom: ImportFrom }) {
   const [query, setQuery] = useState('')
   const [book, setBook] = useState('')
-  const all = useMemo(
-    () =>
-      [...lib.songs]
-        .sort((a, b) => order.compare(a.book ?? '', b.book ?? '') || order.compare(a.number ?? '', b.number ?? '') || order.compare(a.title, b.title))
-        .map((song) => ({ song, title: normalize(song.title), all: normalize(`${song.title} ${song.author} ${song.text}`) })),
+  const sorted = useMemo(
+    () => [...lib.songs].sort((a, b) => order.compare(a.book ?? '', b.book ?? '') || order.compare(a.number ?? '', b.number ?? '') || order.compare(a.title, b.title)),
     [lib.songs]
   )
-  const index = useMemo(() => (book ? all.filter((s) => s.song.book === book) : all), [all, book])
+  const list = useMemo(() => (book ? sorted.filter((s) => s.book === book) : sorted), [sorted, book])
   const books = useMemo(() => [...new Set(lib.songs.map((s) => s.book).filter((b) => b !== undefined))].sort(order.compare), [lib.songs])
   const q = normalize(query)
-  // Спершу номер пісні, далі назва, далі слова.
-  const rank = (s: (typeof index)[number]): number => (s.song.number === q ? 0 : s.title.startsWith(q) ? 1 : s.title.includes(q) ? 2 : 3)
-  const found = q ? index.filter((s) => s.song.number === q || s.all.includes(q)).sort((a, b) => rank(a) - rank(b)) : index
+  const found = useMemo(() => searchSongs(list, query), [list, query])
   return (
     <>
       <input type="search" placeholder={t('library.searchSongsOrLyrics')} aria-label={t('library.searchSongs')} value={query} onChange={(e) => setQuery(e.target.value)} />
@@ -127,11 +123,11 @@ export function SongsTab({ lib, open, setOpen, editSong, importFrom }: Props & {
       )}
       {found.length === 0 && <Empty title={q ? t('library.nothingFound') : t('library.noSongsYet')} />}
       <ul className="list">
-        {found.slice(0, LIMIT).map(({ song }) => (
+        {found.slice(0, LIMIT).map(({ song, line }) => (
           <li key={song.id} className={open?.kind === 'song' && open.songId === song.id ? 'selected' : ''}>
             <button className="row" onClick={() => setOpen({ kind: 'song', songId: song.id })} onDoubleClick={() => editSong(song)}>
               <b>{song.number && <span className="num">{song.number}</span>}{song.title}</b>
-              <small>{[song.author, !book && song.book].filter(Boolean).join(', ')}</small>
+              <small>{line || [song.author, !book && song.book].filter(Boolean).join(', ')}</small>
             </button>
           </li>
         ))}
@@ -141,7 +137,8 @@ export function SongsTab({ lib, open, setOpen, editSong, importFrom }: Props & {
   )
 }
 
-export function BibleTab({ lib, save, open, setOpen, fail, translations, manage }: Props & {
+export function BibleTab({ lib, save, open, setOpen, fail, translations, manage, goLive }: Props & {
+  goLive: (o: Open) => void
   translations: TranslationInfo[]
   manage: () => void
 }) {
@@ -165,11 +162,26 @@ export function BibleTab({ lib, save, open, setOpen, fail, translations, manage 
     }
   }, [query, translation])
 
-  const go = (book: number, chapter: number, from: number | null = null, to: number | null = null): void =>
-    setOpen({ kind: 'bible', translation, book, chapter, from, to, together: !!from && !!to && to > from })
+  const go = (book: number, chapter: number, from: number | null = null, to: number | null = null, tr = translation): void =>
+    setOpen({ kind: 'bible', translation: tr, book, chapter, from, to, together: !!from && !!to && to > from })
+  /** Enter відкриває місце, другий Enter на тому самому запиті показує його залі. */
+  const opened = useRef('')
+  const submit = (e: FormEvent): void => {
+    e.preventDefault()
+    const first = hits?.[0]
+    const target = ref ?? (first && { book: first.book, chapter: first.chapter, from: first.verse, to: first.verse })
+    if (!target) return
+    const o: Open = {
+      kind: 'bible', translation: ref ? translation : first!.translation, book: target.book, chapter: target.chapter, from: target.from, to: target.to,
+      together: !!target.from && !!target.to && target.to > target.from
+    }
+    if (opened.current === query && target.from) return goLive(o)
+    opened.current = query
+    setOpen(o)
+  }
   return (
     <>
-      <form onSubmit={(e) => { e.preventDefault(); if (ref) go(ref.book, ref.chapter, ref.from, ref.to) }}>
+      <form onSubmit={submit}>
         <input type="search" placeholder={t('library.john316OrWords')} aria-label={t('library.searchTheBible')} value={query} onChange={(e) => setQuery(e.target.value)} />
       </form>
       {ref && (
@@ -200,11 +212,12 @@ export function BibleTab({ lib, save, open, setOpen, fail, translations, manage 
       {hits ? (
         <>
           {hits.length === 0 && <Empty title={t('library.nothingFound')}><p>{t('library.tryAnotherWordOrThe')}</p></Empty>}
+          {hits.length > 0 && <p className="hint">{t('search.enterAgain')}</p>}
           <ul className="list">
             {hits.map((h) => (
-              <li key={`${h.book}:${h.chapter}:${h.verse}`}>
-                <button className="row" onClick={() => go(h.book, h.chapter, h.verse, h.verse)}>
-                  <b>{formatRef(h.book, h.chapter, h.verse)}</b>
+              <li key={`${h.translation}:${h.book}:${h.chapter}:${h.verse}`}>
+                <button className="row" onClick={() => go(h.book, h.chapter, h.verse, h.verse, h.translation)}>
+                  <b>{formatRef(h.book, h.chapter, h.verse)} · {h.short}</b>
                   <small className="wrap">{h.text}</small>
                 </button>
               </li>

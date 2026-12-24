@@ -187,6 +187,7 @@ function start(): void {
     for (const c of chosen) if (c.bible) translations.push(await bibles.add(c.bible))
     const { added, duplicates } = mergeSongs(store.data.songs, chosen.flatMap((c) => c.songs ?? []), randomUUID)
     if (added.length) await store.save({ songs: [...store.data.songs, ...added] })
+    if (translations.length) void bibles.warm().catch(console.error)
     scanned.clear()
     return { songs: store.data.songs, added: added.length, duplicates, translations }
   })
@@ -200,7 +201,7 @@ function start(): void {
   ipcMain.handle('media:delete', (_e, file: string) => removeFile(mediaDir, file))
   ipcMain.handle('bible:list', () => bibles.list())
   ipcMain.handle('bible:chapter', (_e, t: string, b: number, c: number) => bibles.chapter(t, b, c))
-  ipcMain.handle('bible:search', (_e, t: string, q: string) => bibles.search(t, q))
+  ipcMain.handle('bible:search', (_e, t: string, q: string) => bibles.searchAll(t, q))
   ipcMain.handle('bible:parallel', (_e, t: string, s: string, b: number, c: number) => bibles.parallel(t, s, b, c))
   ipcMain.handle('bible:quote', (_e, t: string, text: string) => bibles.quote(t, text))
   // Не window.confirm: у Windows після нього поля вводу в Electron втрачають фокус.
@@ -240,6 +241,8 @@ function start(): void {
   }
 
   createOperator()
+  // Після того як вікно відкрилося: індекс не має затримувати запуск.
+  setTimeout(() => void bibles.warm().catch(console.error), 1500)
   if (store.data.settings.obs) obs.set(true, store.data.settings.obsPort).catch((e) => console.error(e))
   app.on('activate', () => {
     if (!operator) createOperator()

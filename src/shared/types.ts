@@ -297,6 +297,9 @@ export interface BibleFile {
 }
 
 export interface BibleHit {
+  translation: string
+  /** Коротка назва перекладу */
+  short: string
   book: number
   chapter: number
   verse: number
@@ -328,6 +331,7 @@ export interface SvitloApi {
   translations(): Promise<TranslationInfo[]>
   removeTranslation(id: string): Promise<void>
   chapter(translation: string, book: number, chapter: number): Promise<string[]>
+  /** Пошук за словами в усіх перекладах; вірші вибраного перекладу йдуть першими */
   searchBible(translation: string, query: string): Promise<BibleHit[]>
   /** Ті самі вірші в іншому перекладі, узгоджені за нумерацією */
   parallel(translation: string, second: string, book: number, chapter: number): Promise<{ text: string; chapter: number; verse: number }[]>

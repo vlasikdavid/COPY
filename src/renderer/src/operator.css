@@ -241,6 +241,11 @@ dialog footer { display: flex; gap: 8px; padding: 12px 20px; border-top: 1px sol
 .badge.ready { color: #8fd6a5; border-color: #3f6b4d; }
 .badge.licensed { color: var(--accent); border-color: #6b5626; }
 .toast.info { background: var(--raised); }
+.search-results { margin: 0; max-height: 56vh; overflow-y: auto; }
+.search-results li { padding: 8px 10px; border-radius: 7px; }
+.search-results li[aria-selected='true'] { background: #45391f; }
+.search-results b, .search-results small { display: block; font-weight: 500; }
+.search-results small { color: var(--muted); }
 code { font: 13px ui-monospace, Consolas, monospace; user-select: text; color: var(--text); }
 .more { padding: 10px; }
 .tab-body .segmented { align-self: stretch; }

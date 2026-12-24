@@ -388,4 +388,10 @@ export const en: Record<Key, string> = {
   'theme.page': 'Page',
   'theme.scripture': 'Scripture',
   'app.viewMenu': 'View',
+  'search.title': 'Quick search',
+  'search.placeholder': 'Song, lyrics, John 3:16 or words of a verse',
+  'search.hint': '↑ ↓ select, Enter to preview, Shift + Enter to go live',
+  'search.reference': 'Bible reference',
+  'search.keys': 'Ctrl/⌘ + K',
+  'search.enterAgain': 'Press Enter again to show the first verse to the hall',
 }
