@@ -1,0 +1,25 @@
+appId: ua.svitlo.app
+productName: Svitlo
+directories:
+  output: dist
+  buildResources: build
+files:
+  - out/**
+  - package.json
+extraResources:
+  - from: resources/bibles
+    to: bibles
+artifactName: ${productName}-${version}-${os}-${arch}.${ext}
+mac:
+  category: public.app-category.productivity
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+  # Без облікового запису Apple Developer: лише локальний підпис. Після отримання сертифіката
+  # приберіть ці два рядки й додайте нотаризацію.
+  identity: '-'
+  hardenedRuntime: false
+win:
+  target: nsis
+linux:
+  target: dir

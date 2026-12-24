@@ -1,0 +1,308 @@
+import { Copy, Monitor, Plus, Trash2 } from 'lucide-react'
+import { useState } from 'react'
+import { parseSong } from '../../shared/text'
+import { pauseTimer, resetTimer, startTimer } from '../../shared/timer'
+import type { Alert, Background, Library, LiveState, OutputRole, OutputsState, PlanItem, Song, Theme, Timer, Transition } from '../../shared/types'
+import { resolveTheme } from './deck'
+import { Thumb, TimerText } from './slides'
+import { Check, Empty, Field, Modal, Segmented } from './ui'
+
+type Save = (patch: Partial<Library>) => void
+type Update = (patch: Partial<LiveState>) => void
+
+export function SongDialog({ song, lib, onSave, onDelete, onClose }: {
+  song: Song | null
+  lib: Library
+  onSave: (s: Song) => void
+  onDelete: (s: Song) => void
+  onClose: () => void
+}) {
+  const [draft, setDraft] = useState<Song>(song ?? { id: crypto.randomUUID(), title: '', author: '', text: '', themeId: null })
+  const set = (p: Partial<Song>): void => setDraft((d) => ({ ...d, ...p }))
+  const ready = draft.title.trim() !== '' && parseSong(draft.text).length > 0
+  const dirty = JSON.stringify(draft) !== JSON.stringify(song) && (!!song || !!draft.title || !!draft.text)
+  const close = (): void => { if (!dirty || confirm('Закрити без збереження?')) onClose() }
+  return (
+    <Modal
+      wide
+      title={song ? 'Редагувати пісню' : 'Нова пісня'}
+      onClose={close}
+      footer={
+        <>
+          {song && <button className="danger" onClick={() => confirm(`Видалити пісню «${song.title}»?`) && onDelete(song)}>Видалити</button>}
+          <button className="end" onClick={close}>Скасувати</button>
+          <button className="primary" disabled={!ready} onClick={() => onSave({ ...draft, title: draft.title.trim() })}>Зберегти</button>
+        </>
+      }
+    >
+      <div className="columns">
+        <Field label="Назва"><input autoFocus value={draft.title} onChange={(e) => set({ title: e.target.value })} /></Field>
+        <Field label="Автор"><input value={draft.author} onChange={(e) => set({ author: e.target.value })} /></Field>
+        <Field label="Тема">
+          <select value={draft.themeId ?? ''} onChange={(e) => set({ themeId: e.target.value || null })}>
+            <option value="">Стандартна для пісень</option>
+            {lib.themes.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+        </Field>
+      </div>
+      <Field label="Текст">
+        <textarea rows={16} value={draft.text} placeholder={'[Куплет 1]\nПерший рядок\nДругий рядок\n\n[Приспів]\nРядок приспіву'} onChange={(e) => set({ text: e.target.value })} />
+      </Field>
+      <p className="hint">Порожній рядок починає новий слайд. Назву частини пишіть у квадратних дужках. Слайдів: {parseSong(draft.text).length}</p>
+    </Modal>
+  )
+}
+
+export function TextDialog({ item, onSave, onClose }: {
+  item: Extract<PlanItem, { kind: 'text' }> | null
+  onSave: (i: Extract<PlanItem, { kind: 'text' }>) => void
+  onClose: () => void
+}) {
+  const [title, setTitle] = useState(item?.title ?? '')
+  const [text, setText] = useState(item?.text ?? '')
+  return (
+    <Modal
+      title={item ? 'Редагувати текст' : 'Текст у плані'}
+      onClose={onClose}
+      footer={
+        <>
+          <button className="end" onClick={onClose}>Скасувати</button>
+          <button
+            className="primary"
+            disabled={!text.trim()}
+            onClick={() => onSave({ id: item?.id ?? crypto.randomUUID(), kind: 'text', title: title.trim() || text.trim().split('\n')[0], text })}
+          >
+            Зберегти
+          </button>
+        </>
+      }
+    >
+      <Field label="Назва для плану"><input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} /></Field>
+      <Field label="Текст на екрані"><textarea rows={8} value={text} onChange={(e) => setText(e.target.value)} /></Field>
+      <p className="hint">Порожній рядок починає новий слайд.</p>
+    </Modal>
+  )
+}
+
+const SAMPLE = 'Боже великий, єдиний,\nНам Україну храни'
+
+export function ThemesDialog({ lib, save, onClose }: { lib: Library; save: Save; onClose: () => void }) {
+  const [id, setId] = useState(lib.settings.songThemeId)
+  const theme = lib.themes.find((t) => t.id === id) ?? lib.themes[0]
+  const set = (p: Partial<Theme>): void => save({ themes: lib.themes.map((t) => (t.id === theme.id ? { ...t, ...p } : t)) })
+  const bg = theme.background
+  const setKind = (kind: Background['kind']): void => {
+    if (kind === bg.kind) return
+    if (kind === 'color') set({ background: { kind, color: '#101820' } })
+    if (kind === 'gradient') set({ background: { kind, from: '#14182c', to: '#33406b' } })
+    if (kind === 'media' && lib.media[0]) set({ background: { kind, mediaId: lib.media[0].id }, dim: 0.4 })
+  }
+  const add = (source: Theme, name: string): void => {
+    const copy = { ...source, id: crypto.randomUUID(), name }
+    save({ themes: [...lib.themes, copy] })
+    setId(copy.id)
+  }
+  const inUse = theme.id === lib.settings.songThemeId || theme.id === lib.settings.bibleThemeId
+  return (
+    <Modal wide title="Теми" onClose={onClose}>
+      <div className="themes">
+        <div>
+          <ul className="theme-list">
+            {lib.themes.map((t) => (
+              <li key={t.id}>
+                <button aria-pressed={t.id === theme.id} onClick={() => setId(t.id)}>
+                  <span className="thumb"><Thumb slide={{ type: 'text', text: 'Аа', footer: '', theme: resolveTheme({ ...t, size: 34, align: 'center', position: 'center' }, lib.media) }} /></span>
+                  {t.name}
+                </button>
+              </li>
+            ))}
+          </ul>
+          <button onClick={() => add(theme, 'Нова тема')}><Plus size={16} />Нова тема</button>
+        </div>
+        <div className="theme-form">
+          <div className="thumb big"><Thumb slide={{ type: 'text', text: SAMPLE, footer: '', theme: resolveTheme(theme, lib.media) }} /></div>
+          <div className="columns">
+            <Field label="Назва"><input value={theme.name} onChange={(e) => set({ name: e.target.value })} /></Field>
+            <Field label={`Розмір тексту: ${theme.size}%`}><input type="range" min={4} max={18} step={0.5} value={theme.size} onChange={(e) => set({ size: Number(e.target.value) })} /></Field>
+          </div>
+          <div className="columns">
+            <Segmented label="Фон" value={bg.kind} onChange={setKind} options={[['color', 'Колір'], ['gradient', 'Градієнт'], ['media', 'Файл']]} />
+            {bg.kind === 'color' && <input type="color" aria-label="Колір фону" value={bg.color} onChange={(e) => set({ background: { ...bg, color: e.target.value } })} />}
+            {bg.kind === 'gradient' && (
+              <span className="pair">
+                <input type="color" aria-label="Початок градієнта" value={bg.from} onChange={(e) => set({ background: { ...bg, from: e.target.value } })} />
+                <input type="color" aria-label="Кінець градієнта" value={bg.to} onChange={(e) => set({ background: { ...bg, to: e.target.value } })} />
+              </span>
+            )}
+            {bg.kind === 'media' && (
+              <select aria-label="Файл фону" value={bg.mediaId} onChange={(e) => set({ background: { kind: 'media', mediaId: e.target.value } })}>
+                {lib.media.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+              </select>
+            )}
+          </div>
+          {lib.media.length === 0 && <p className="hint">Щоб поставити фоном зображення чи відео, спершу додайте файл на вкладці «Медіа».</p>}
+          <Field label={`Затемнення фону: ${Math.round(theme.dim * 100)}%`}><input type="range" min={0} max={0.9} step={0.05} value={theme.dim} onChange={(e) => set({ dim: Number(e.target.value) })} /></Field>
+          <div className="columns">
+            <Segmented label="Шрифт" value={theme.font} onChange={(font) => set({ font })} options={[['sans', 'Без засічок'], ['serif', 'Із засічками']]} />
+            <Field label="Колір тексту"><input type="color" value={theme.textColor} onChange={(e) => set({ textColor: e.target.value })} /></Field>
+          </div>
+          <div className="columns">
+            <Segmented label="Вирівнювання" value={theme.align} onChange={(align) => set({ align })} options={[['left', 'Ліворуч'], ['center', 'По центру']]} />
+            <Segmented label="Положення" value={theme.position} onChange={(position) => set({ position })} options={[['top', 'Угорі'], ['center', 'Посередині'], ['bottom', 'Унизу']]} />
+          </div>
+          <div className="columns">
+            <Check label="Жирний" checked={theme.bold} onChange={(bold) => set({ bold })} />
+            <Check label="Великі літери" checked={theme.uppercase} onChange={(uppercase) => set({ uppercase })} />
+          </div>
+          <div className="tools">
+            <button disabled={theme.id === lib.settings.songThemeId} onClick={() => save({ settings: { ...lib.settings, songThemeId: theme.id } })}>{theme.id === lib.settings.songThemeId ? 'Стандартна для пісень' : 'Зробити для пісень'}</button>
+            <button disabled={theme.id === lib.settings.bibleThemeId} onClick={() => save({ settings: { ...lib.settings, bibleThemeId: theme.id } })}>{theme.id === lib.settings.bibleThemeId ? 'Стандартна для Біблії' : 'Зробити для Біблії'}</button>
+            <button className="icon end" aria-label="Зробити копію" title="Зробити копію" onClick={() => add(theme, `${theme.name}, копія`)}><Copy size={16} /></button>
+            <button
+              className="icon"
+              aria-label="Видалити тему"
+              title={inUse ? 'Стандартну тему не можна видалити' : 'Видалити тему'}
+              disabled={inUse}
+              onClick={() => confirm(`Видалити тему «${theme.name}»?`) && save({ themes: lib.themes.filter((t) => t.id !== theme.id) })}
+            >
+              <Trash2 size={16} />
+            </button>
+          </div>
+          <p className="hint">Слайд, який уже на екрані, зміниться після повторного показу.</p>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
+export function TimerDialog({ timer, updateLive, onClose }: { timer: Timer; updateLive: Update; onClose: () => void }) {
+  const update = (t: Timer): void => updateLive({ timer: t })
+  const set = (p: Partial<Timer>): void => update({ ...timer, ...p })
+  const minutes = Math.floor(timer.durationMs / 60_000)
+  const seconds = Math.round((timer.durationMs % 60_000) / 1000)
+  const num = (v: string, max: number): number => Math.min(max, Math.max(0, Math.floor(Number(v) || 0)))
+  return (
+    <Modal title="Таймер" onClose={onClose}>
+      <Segmented
+        label="Вид таймера"
+        value={timer.kind}
+        onChange={(kind) => update({ ...resetTimer(timer), kind })}
+        options={[['countdown', 'Зворотний відлік'], ['until', 'До часу'], ['elapsed', 'Секундомір']]}
+      />
+      <div className="timer-value"><TimerText timer={timer} /></div>
+      {timer.kind === 'countdown' && (
+        <div className="columns">
+          <Field label="Хвилини"><input type="number" min={0} max={600} disabled={timer.running} value={minutes} onChange={(e) => set({ durationMs: (num(e.target.value, 600) * 60 + seconds) * 1000, accumulatedMs: 0 })} /></Field>
+          <Field label="Секунди"><input type="number" min={0} max={59} disabled={timer.running} value={seconds} onChange={(e) => set({ durationMs: (minutes * 60 + num(e.target.value, 59)) * 1000, accumulatedMs: 0 })} /></Field>
+        </div>
+      )}
+      {timer.kind === 'until' && <Field label="Час"><input type="time" disabled={timer.running} value={timer.until} onChange={(e) => e.target.value && set({ until: e.target.value })} /></Field>}
+      {timer.kind !== 'elapsed' && <Check label="Рахувати далі, коли час вийде" checked={timer.overrun} onChange={(overrun) => set({ overrun })} />}
+      <Check label="Показувати залі" checked={timer.onScreen} onChange={(onScreen) => set({ onScreen })} />
+      <div className="tools">
+        <button className="primary" onClick={() => update(timer.running ? pauseTimer(timer, Date.now()) : startTimer(timer, Date.now()))}>{timer.running ? 'Пауза' : 'Почати'}</button>
+        <button onClick={() => update(resetTimer(timer))}>Скинути</button>
+      </div>
+      <p className="hint">Коли на екрані є текст, таймер показується в кутку. На порожньому екрані він великий.</p>
+    </Modal>
+  )
+}
+
+export function AlertDialog({ live, updateLive, onClose }: { live: LiveState; updateLive: Update; onClose: () => void }) {
+  const [draft, setDraft] = useState<Alert>(
+    live.alert ?? { text: '', style: 'bar', position: 'bottom', scroll: false, textColor: '#ffffff', background: '#b3261e', seconds: 0 }
+  )
+  const set = (p: Partial<Alert>): void => setDraft((d) => ({ ...d, ...p }))
+  return (
+    <Modal
+      title="Повідомлення поверх екрана"
+      onClose={onClose}
+      footer={
+        <>
+          {live.alert && <button className="danger" onClick={() => updateLive({ alert: null })}>Прибрати з екрана</button>}
+          <button className="primary end" disabled={!draft.text.trim()} onClick={() => { updateLive({ alert: { ...draft, text: draft.text.trim() } }); onClose() }}>Показати</button>
+        </>
+      }
+    >
+      <Field label="Повідомлення"><textarea autoFocus rows={3} value={draft.text} onChange={(e) => set({ text: e.target.value })} /></Field>
+      <div className="columns">
+        <Segmented label="Вигляд" value={draft.style} onChange={(style) => set({ style, scroll: style === 'bar' && draft.scroll })} options={[['bar', 'Смуга'], ['card', 'Картка']]} />
+        <Segmented label="Положення" value={draft.position} onChange={(position) => set({ position })} options={[['top', 'Угорі'], ['middle', 'Посередині'], ['bottom', 'Унизу']]} />
+      </div>
+      <div className="columns">
+        <Field label="Колір тексту"><input type="color" value={draft.textColor} onChange={(e) => set({ textColor: e.target.value })} /></Field>
+        <Field label="Колір фону"><input type="color" value={draft.background} onChange={(e) => set({ background: e.target.value })} /></Field>
+        <Field label="Прибрати через">
+          <select value={draft.seconds} onChange={(e) => set({ seconds: Number(e.target.value) })}>
+            <option value={0}>Вручну</option>
+            <option value={10}>10 секунд</option>
+            <option value={30}>30 секунд</option>
+            <option value={60}>1 хвилину</option>
+            <option value={300}>5 хвилин</option>
+          </select>
+        </Field>
+      </div>
+      {draft.style === 'bar' && <Check label="Рухомий рядок" checked={draft.scroll} onChange={(scroll) => set({ scroll })} />}
+    </Modal>
+  )
+}
+
+export function OutputsDialog({ outputs, onClose }: { outputs: OutputsState; onClose: () => void }) {
+  const others = outputs.displays.filter((d) => !d.operator)
+  return (
+    <Modal title="Екрани" onClose={onClose}>
+      {others.length === 0 && (
+        <Empty title="Другий екран не під'єднано">
+          <p>Під'єднайте проєктор або телевізор. На Mac вимкніть дублювання: «Системні параметри», «Дисплеї», «Використовувати як: розширений дисплей».</p>
+        </Empty>
+      )}
+      <ul className="displays">
+        {outputs.displays.map((d) => (
+          <li key={d.id}>
+            <Monitor size={22} />
+            <div><b>{d.label}</b><small>{d.width} × {d.height}</small></div>
+            {d.operator ? (
+              <span className="muted">Тут пульт</span>
+            ) : (
+              <select
+                aria-label={`Що показувати на екрані ${d.label}`}
+                value={d.role ?? ''}
+                onChange={(e) => void window.svitlo.setOutput(d.id, (e.target.value || null) as OutputRole | null)}
+              >
+                <option value="">Вимкнено</option>
+                <option value="main">Зала</option>
+                <option value="stage">Сцена (текст для ведучих)</option>
+              </select>
+            )}
+          </li>
+        ))}
+      </ul>
+      <button onClick={() => void window.svitlo.toggleOutputWindow()}>{outputs.windowOpen ? 'Закрити вікно виводу' : 'Відкрити вивід у вікні'}</button>
+      <p className="hint">Вивід у вікні зручний для перевірки без проєктора або для захоплення в OBS. Вибрані екрани вмикаються самі під час наступного запуску.</p>
+    </Modal>
+  )
+}
+
+export function SettingsDialog({ lib, save, onClose }: { lib: Library; save: Save; onClose: () => void }) {
+  const s = lib.settings
+  const set = (p: Partial<typeof s>): void => save({ settings: { ...s, ...p } })
+  return (
+    <Modal title="Налаштування" onClose={onClose}>
+      <h3>Перехід між слайдами</h3>
+      <Segmented<Transition> label="Перехід" value={s.transition} onChange={(transition) => set({ transition })} options={[['cut', 'Миттєвий'], ['fade', 'Розчинення'], ['slide', 'Зсув'], ['zoom', 'Наближення']]} />
+      {s.transition !== 'cut' && (
+        <Field label={`Тривалість: ${(s.transitionMs / 1000).toFixed(1)} с`}><input type="range" min={100} max={2000} step={100} value={s.transitionMs} onChange={(e) => set({ transitionMs: Number(e.target.value) })} /></Field>
+      )}
+      <h3>Керування</h3>
+      <Check label="Показувати слайд лише подвійним натисканням" checked={s.safeMode} onChange={(safeMode) => set({ safeMode })} />
+      <h3>Клавіші</h3>
+      <dl className="keys">
+        <dt>→ або пробіл</dt><dd>наступний слайд</dd>
+        <dt>←</dt><dd>попередній слайд</dd>
+        <dt>B</dt><dd>чорний екран</dd>
+        <dt>C</dt><dd>прибрати текст</dd>
+        <dt>Alt + ↑ ↓</dt><dd>перемістити вибране в плані</dd>
+      </dl>
+    </Modal>
+  )
+}

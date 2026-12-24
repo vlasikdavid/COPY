@@ -1,0 +1,259 @@
+import { ChevronLeft, ChevronRight, FileUp, Plus, StickyNote, Trash2 } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { BOOKS, formatRef, parseRef } from '../../shared/bible'
+import { normalize } from '../../shared/text'
+import type { BibleHit, Library, PlanItem, Song, TranslationInfo } from '../../shared/types'
+import { planTitle, type Open } from './deck'
+import { mediaUrl } from './slides'
+import { Empty } from './ui'
+
+export type Tab = 'plan' | 'songs' | 'bible' | 'media'
+
+interface Props {
+  lib: Library
+  save: (patch: Partial<Library>) => void
+  open: Open | null
+  setOpen: (o: Open, planId?: string) => void
+  fail: (e: unknown) => void
+}
+
+const KIND = { song: 'Пісня', bible: 'Біблія', media: 'Медіа', text: 'Оголошення' }
+
+export function PlanTab({ lib, save, setOpen, planId, editText }: Props & {
+  planId: string | null
+  editText: (item: Extract<PlanItem, { kind: 'text' }> | null) => void
+}) {
+  const [drag, setDrag] = useState<number | null>(null)
+  const move = (from: number, to: number): void => {
+    if (from === to || to < 0 || to >= lib.plan.length) return
+    const plan = [...lib.plan]
+    plan.splice(to, 0, ...plan.splice(from, 1))
+    save({ plan })
+  }
+  const show = (item: PlanItem): void => setOpen(item, item.id)
+  return (
+    <>
+      <div className="tools">
+        <button onClick={() => editText(null)}><StickyNote size={16} />Додати текст</button>
+        {lib.plan.length > 0 && (
+          <button
+            className="quiet end"
+            onClick={() => confirm('Прибрати все з плану? Пісні та файли залишаться в бібліотеці.') && save({ plan: [] })}
+          >
+            Очистити
+          </button>
+        )}
+      </div>
+      {lib.plan.length === 0 && (
+        <Empty title="План порожній">
+          <p>Відкрийте пісню, вірш або файл і натисніть «До плану». Порядок можна змінити перетягуванням.</p>
+        </Empty>
+      )}
+      <ol className="list plan">
+        {lib.plan.map((item, i) => (
+          <li
+            key={item.id}
+            draggable
+            onDragStart={() => setDrag(i)}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={() => { if (drag !== null) move(drag, i); setDrag(null) }}
+            className={planId === item.id ? 'selected' : ''}
+          >
+            <button
+              className="row"
+              onClick={() => show(item)}
+              onDoubleClick={() => item.kind === 'text' && editText(item)}
+              onKeyDown={(e) => {
+                if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return
+                e.preventDefault()
+                e.stopPropagation()
+                move(i, i + (e.key === 'ArrowUp' ? -1 : 1))
+              }}
+            >
+              <b>{planTitle(lib, item)}</b>
+              <small>{KIND[item.kind]}</small>
+            </button>
+            <button
+              className="icon"
+              aria-label={`Прибрати з плану: ${planTitle(lib, item)}`}
+              onClick={() => save({ plan: lib.plan.filter((p) => p.id !== item.id) })}
+            >
+              <Trash2 size={15} />
+            </button>
+          </li>
+        ))}
+      </ol>
+    </>
+  )
+}
+
+export function SongsTab({ lib, save, open, setOpen, editSong, fail }: Props & { editSong: (s: Song | null) => void }) {
+  const [query, setQuery] = useState('')
+  const index = useMemo(
+    () =>
+      [...lib.songs]
+        .sort((a, b) => a.title.localeCompare(b.title, 'uk'))
+        .map((song) => ({ song, title: normalize(song.title), all: normalize(`${song.title} ${song.author} ${song.text}`) })),
+    [lib.songs]
+  )
+  const q = normalize(query)
+  const found = q
+    ? index.filter((s) => s.all.includes(q)).sort((a, b) => Number(b.title.includes(q)) - Number(a.title.includes(q)))
+    : index
+  const importTxt = async (): Promise<void> => {
+    try {
+      const files = await window.svitlo.importSongs()
+      if (!files.length) return
+      const songs = files.map((f) => ({ id: crypto.randomUUID(), author: '', themeId: null, ...f }))
+      save({ songs: [...lib.songs, ...songs] })
+      setOpen({ kind: 'song', songId: songs[0].id })
+    } catch (e) {
+      fail(e)
+    }
+  }
+  return (
+    <>
+      <input type="search" placeholder="Назва або слова пісні" aria-label="Пошук пісень" value={query} onChange={(e) => setQuery(e.target.value)} />
+      <div className="tools">
+        <button onClick={() => editSong(null)}><Plus size={16} />Нова пісня</button>
+        <button className="quiet end" title="Текстові файли .txt: один файл, одна пісня" onClick={() => void importTxt()}><FileUp size={16} />Імпорт</button>
+      </div>
+      {found.length === 0 && <Empty title={q ? 'Нічого не знайдено' : 'Пісень ще немає'} />}
+      <ul className="list">
+        {found.map(({ song }) => (
+          <li key={song.id} className={open?.kind === 'song' && open.songId === song.id ? 'selected' : ''}>
+            <button className="row" onClick={() => setOpen({ kind: 'song', songId: song.id })} onDoubleClick={() => editSong(song)}>
+              <b>{song.title}</b>
+              <small>{song.author}</small>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </>
+  )
+}
+
+export function BibleTab({ lib, save, open, setOpen, fail, translations, reload }: Props & {
+  translations: TranslationInfo[]
+  reload: () => Promise<void>
+}) {
+  const [query, setQuery] = useState('')
+  const [hits, setHits] = useState<BibleHit[] | null>(null)
+  const translation = lib.settings.translation
+  const ref = parseRef(query)
+  const at = open?.kind === 'bible' ? open : null
+
+  useEffect(() => {
+    setHits(null)
+    if (ref || query.trim().length < 3) return
+    let alive = true
+    const t = setTimeout(() => {
+      window.svitlo.searchBible(translation, query).then((h) => alive && setHits(h), fail)
+    }, 250)
+    return () => {
+      alive = false
+      clearTimeout(t)
+    }
+  }, [query, translation])
+
+  const go = (book: number, chapter: number, from: number | null = null, to: number | null = null): void =>
+    setOpen({ kind: 'bible', translation, book, chapter, from, to })
+  const add = async (): Promise<void> => {
+    try {
+      const t = await window.svitlo.importTranslation()
+      if (!t) return
+      await reload()
+      save({ settings: { ...lib.settings, translation: t.id } })
+    } catch (e) {
+      fail(e)
+    }
+  }
+  return (
+    <>
+      <form onSubmit={(e) => { e.preventDefault(); if (ref) go(ref.book, ref.chapter, ref.from, ref.to) }}>
+        <input type="search" placeholder="Ів 3:16 або слова вірша" aria-label="Пошук у Біблії" value={query} onChange={(e) => setQuery(e.target.value)} />
+      </form>
+      {ref && (
+        <button className="suggest" onClick={() => go(ref.book, ref.chapter, ref.from, ref.to)}>
+          Відкрити {formatRef(ref.book, ref.chapter, ref.from, ref.to)}
+        </button>
+      )}
+      <div className="tools">
+        <select
+          aria-label="Переклад"
+          value={translation}
+          onChange={(e) => {
+            save({ settings: { ...lib.settings, translation: e.target.value } })
+            if (at) setOpen({ ...at, translation: e.target.value })
+          }}
+        >
+          {translations.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+        </select>
+        <button className="icon" aria-label="Додати переклад із файлу JSON" title="Додати переклад із файлу JSON" onClick={() => void add()}><FileUp size={16} /></button>
+      </div>
+      {hits ? (
+        <>
+          {hits.length === 0 && <Empty title="Нічого не знайдено"><p>Спробуйте інше слово або початок слова.</p></Empty>}
+          <ul className="list">
+            {hits.map((h) => (
+              <li key={`${h.book}:${h.chapter}:${h.verse}`}>
+                <button className="row" onClick={() => go(h.book, h.chapter, h.verse, h.verse)}>
+                  <b>{formatRef(h.book, h.chapter, h.verse)}</b>
+                  <small className="wrap">{h.text}</small>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : (
+        <div className="books">
+          {BOOKS.map((b, i) => (
+            <button key={b.name} title={b.name} aria-label={b.name} aria-pressed={at?.book === i} className={i === 39 ? 'nt' : ''} onClick={() => go(i, 1)}>
+              {b.short}
+            </button>
+          ))}
+        </div>
+      )}
+      {at && !hits && (
+        <div className="chapter">
+          <button className="icon" aria-label="Попередній розділ" disabled={at.chapter <= 1} onClick={() => go(at.book, at.chapter - 1)}><ChevronLeft size={18} /></button>
+          <span>{BOOKS[at.book].name}, розділ {at.chapter}</span>
+          <button className="icon" aria-label="Наступний розділ" onClick={() => go(at.book, at.chapter + 1)}><ChevronRight size={18} /></button>
+        </div>
+      )}
+    </>
+  )
+}
+
+export function MediaTab({ lib, save, open, setOpen, fail }: Props) {
+  const add = async (): Promise<void> => {
+    try {
+      const items = await window.svitlo.importMedia()
+      if (!items.length) return
+      save({ media: [...lib.media, ...items] })
+      setOpen({ kind: 'media', mediaId: items[0].id })
+    } catch (e) {
+      fail(e)
+    }
+  }
+  return (
+    <>
+      <div className="tools">
+        <button onClick={() => void add()}><FileUp size={16} />Додати файли</button>
+      </div>
+      {lib.media.length === 0 && (
+        <Empty title="Файлів ще немає"><p>Додайте зображення або відео. Їх можна показати на весь екран або зробити фоном у темі.</p></Empty>
+      )}
+      <ul className="media">
+        {lib.media.map((m) => (
+          <li key={m.id}>
+            <button aria-pressed={open?.kind === 'media' && open.mediaId === m.id} onClick={() => setOpen({ kind: 'media', mediaId: m.id })}>
+              {m.kind === 'image' ? <img src={mediaUrl(m.file)} alt="" /> : <video src={mediaUrl(m.file)} preload="metadata" muted />}
+              <span>{m.name}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </>
+  )
+}

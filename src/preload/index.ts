@@ -1,0 +1,29 @@
+import { contextBridge, ipcRenderer } from 'electron'
+import type { SvitloApi } from '../shared/types'
+
+function listen<T>(channel: string, cb: (payload: T) => void): () => void {
+  const fn = (_e: unknown, payload: T): void => cb(payload)
+  ipcRenderer.on(channel, fn)
+  return () => ipcRenderer.removeListener(channel, fn)
+}
+
+const api: SvitloApi = {
+  loadLibrary: () => ipcRenderer.invoke('library:load'),
+  saveLibrary: (patch) => ipcRenderer.invoke('library:save', patch),
+  importSongs: () => ipcRenderer.invoke('songs:import'),
+  importMedia: () => ipcRenderer.invoke('media:import'),
+  deleteMedia: (file) => ipcRenderer.invoke('media:delete', file),
+  translations: () => ipcRenderer.invoke('bible:list'),
+  importTranslation: () => ipcRenderer.invoke('bible:import'),
+  chapter: (t, b, c) => ipcRenderer.invoke('bible:chapter', t, b, c),
+  searchBible: (t, q) => ipcRenderer.invoke('bible:search', t, q),
+  getLive: () => ipcRenderer.invoke('live:get'),
+  updateLive: (patch) => ipcRenderer.invoke('live:update', patch),
+  onLive: (cb) => listen('live', cb),
+  getOutputs: () => ipcRenderer.invoke('outputs:get'),
+  setOutput: (id, role) => ipcRenderer.invoke('outputs:set', id, role),
+  toggleOutputWindow: () => ipcRenderer.invoke('outputs:window'),
+  onOutputs: (cb) => listen('outputs', cb)
+}
+
+contextBridge.exposeInMainWorld('svitlo', api)

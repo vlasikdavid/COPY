@@ -1,0 +1,59 @@
+name: Збірка
+# Запуск вручну (вкладка Actions) або за тегом v*: хвилини macOS коштують дорожче за звичайні.
+on:
+  workflow_dispatch:
+    inputs:
+      windows:
+        description: Зібрати також для Windows
+        type: boolean
+        default: false
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run dist -- --mac
+      - name: Перевірка зібраної програми
+        run: node e2e/app.mjs
+        env:
+          APP: dist/mac-arm64/Svitlo.app/Contents/MacOS/Svitlo
+          SHOTS: shots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Svitlo-mac
+          path: dist/*.dmg
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: shots
+  windows:
+    if: inputs.windows
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run dist -- --win
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Svitlo-windows
+          path: dist/*.exe
+          if-no-files-found: error
