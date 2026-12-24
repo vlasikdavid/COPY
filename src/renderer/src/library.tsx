@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, FileUp, Plus, StickyNote, Trash2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, FileUp, LibraryBig as Library2, Plus, StickyNote, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { BOOKS, formatRef, parseRef } from '../../shared/bible'
 import { normalize } from '../../shared/text'
@@ -138,10 +138,9 @@ export function SongsTab({ lib, open, setOpen, editSong, importFrom }: Props & {
   )
 }
 
-export function BibleTab({ lib, save, open, setOpen, fail, translations, reload, importFrom }: Props & {
-  importFrom: ImportFrom
+export function BibleTab({ lib, save, open, setOpen, fail, translations, manage }: Props & {
   translations: TranslationInfo[]
-  reload: () => Promise<void>
+  manage: () => void
 }) {
   const [query, setQuery] = useState('')
   const [hits, setHits] = useState<BibleHit[] | null>(null)
@@ -165,22 +164,6 @@ export function BibleTab({ lib, save, open, setOpen, fail, translations, reload,
 
   const go = (book: number, chapter: number, from: number | null = null, to: number | null = null): void =>
     setOpen({ kind: 'bible', translation, book, chapter, from, to, together: !!from && !!to && to > from })
-  const current = translations.find((t) => t.id === translation)
-  const remove = async (): Promise<void> => {
-    if (!current || !(await window.svitlo.confirm(`Видалити переклад «${current.name}» з програми?`, 'Видалити'))) return
-    try {
-      await window.svitlo.removeTranslation(current.id)
-      const next = translations.find((t) => t.id !== current.id)!.id
-      save({
-        settings: { ...lib.settings, translation: next },
-        plan: lib.plan.map((p) => (p.kind === 'bible' && p.translation === current.id ? { ...p, translation: next } : p))
-      })
-      if (at) setOpen({ ...at, translation: next })
-      await reload()
-    } catch (e) {
-      fail(e)
-    }
-  }
   return (
     <>
       <form onSubmit={(e) => { e.preventDefault(); if (ref) go(ref.book, ref.chapter, ref.from, ref.to) }}>
@@ -202,8 +185,7 @@ export function BibleTab({ lib, save, open, setOpen, fail, translations, reload,
         >
           {translations.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
         </select>
-        {current?.custom && <button className="icon" aria-label="Видалити переклад" title="Видалити переклад" onClick={() => void remove()}><Trash2 size={16} /></button>}
-        <button className="icon" aria-label="Додати переклад" title="Додати переклад: MyBible .SQLite3, BibleQuote .zip або bibleqt.ini, JSON" onClick={() => importFrom('bible')}><FileUp size={16} /></button>
+        <button className="icon" aria-label="Керувати перекладами" title="Керувати перекладами" onClick={manage}><Library2 size={16} /></button>
       </div>
       <select
         aria-label="Другий переклад"

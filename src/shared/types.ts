@@ -12,11 +12,48 @@ export interface Song {
 
 export type ImportedSong = Omit<Song, 'id' | 'themeId'>
 
-export interface ImportResult {
-  songs: ImportedSong[]
-  translations: TranslationInfo[]
-  /** Файли, які не вдалося прочитати, з поясненням */
+/** ready: вільний переклад; licensed: захищений, потрібен дозвіл правовласника; unknown: статус невідомий */
+export type License = 'ready' | 'licensed' | 'unknown'
+
+export interface BibleStats {
+  books: number
+  chapters: number
+  verses: number
+  /** Менше ніж 66 книг */
+  partial: boolean
+}
+
+export interface ScannedBook {
+  id: string
+  file: string
+  name: string
+  lang: string
+  count: number
+}
+
+export interface ScannedBible extends BibleStats {
+  id: string
+  file: string
+  name: string
+  nameEn: string
+  lang: string
+  license: License
+  /** Такий переклад уже є: імпорт його оновить */
+  exists: boolean
+}
+
+/** Що знайшлося у вибраних файлах. Нічого ще не записано. */
+export interface ImportScan {
+  books: ScannedBook[]
+  bibles: ScannedBible[]
   failed: string[]
+}
+
+export interface ImportResult {
+  songs: Song[]
+  added: number
+  duplicates: number
+  translations: TranslationInfo[]
 }
 
 export interface MediaItem {
@@ -236,10 +273,12 @@ export interface OutputsState {
   windowOpen: boolean
 }
 
-export interface TranslationInfo {
+export interface TranslationInfo extends BibleStats {
   id: string
   short: string
   name: string
+  nameEn: string
+  license: License
   lang: string
   custom: boolean
 }
@@ -249,6 +288,8 @@ export interface BibleFile {
   short: string
   name: string
   lang: string
+  /** Назва теки або файлу, звідки імпортовано */
+  source?: string
   /** книга → розділ → вірш; порожній рядок означає, що вірша в перекладі немає */
   books: string[][][]
 }
@@ -275,7 +316,11 @@ export interface SvitloApi {
   loadLibrary(): Promise<Library>
   saveLibrary(patch: Partial<Library>): Promise<void>
   /** songs і bible: вибір файлів; folder: тека з модулями VisioBible */
-  importModules(source: 'songs' | 'bible' | 'folder'): Promise<ImportResult | null>
+  scanModules(source: 'songs' | 'bible' | 'folder'): Promise<ImportScan | null>
+  /** Записує вибране на диск. Помилка запису відхиляє Promise. */
+  commitImport(ids: string[]): Promise<ImportResult>
+  /** Повідомлення про міграцію та відновлення даних під час запуску */
+  notices(): Promise<string[]>
   importMedia(): Promise<MediaItem[]>
   deleteMedia(file: string): Promise<void>
   translations(): Promise<TranslationInfo[]>

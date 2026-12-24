@@ -10,7 +10,9 @@ function listen<T>(channel: string, cb: (payload: T) => void): () => void {
 const api: SvitloApi = {
   loadLibrary: () => ipcRenderer.invoke('library:load'),
   saveLibrary: (patch) => ipcRenderer.invoke('library:save', patch),
-  importModules: (source) => ipcRenderer.invoke('modules:import', source),
+  scanModules: (source) => ipcRenderer.invoke('modules:scan', source),
+  commitImport: (ids) => ipcRenderer.invoke('modules:commit', ids),
+  notices: () => ipcRenderer.invoke('notices'),
   importMedia: () => ipcRenderer.invoke('media:import'),
   deleteMedia: (file) => ipcRenderer.invoke('media:delete', file),
   translations: () => ipcRenderer.invoke('bible:list'),

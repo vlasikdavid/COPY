@@ -2,7 +2,7 @@ import { Copy, FolderInput, Monitor, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { parseSong } from '../../shared/text'
 import { pauseTimer, resetTimer, startTimer } from '../../shared/timer'
-import type { Alert, Background, ImportResult, Library, LiveState, OutputRole, OutputsState, PlanItem, Song, Theme, Timer, Transition } from '../../shared/types'
+import type { Alert, Background, BibleStats, ImportResult, ImportScan, Library, License, LiveState, OutputRole, OutputsState, PlanItem, Song, Theme, Timer, TranslationInfo, Transition } from '../../shared/types'
 import { resolveTheme } from './deck'
 import { Thumb, TimerText } from './slides'
 import { Check, Empty, Field, Modal, Segmented } from './ui'
@@ -385,17 +385,112 @@ export function SpeechDialog({ lib, save, onClose }: { lib: Library; save: Save;
   )
 }
 
-export function ImportedDialog({ result, added, onClose }: { result: ImportResult; added: number; onClose: () => void }) {
-  const { songs, translations, failed } = result
-  const skipped = songs.length - added
+const LANGS: Record<string, string> = {
+  uk: 'українська', ru: 'російська', be: 'білоруська', bg: 'болгарська', ky: 'киргизька', pl: 'польська', de: 'німецька', en: 'англійська', other: 'мову не визначено'
+}
+const LICENSES: Record<License, [string, string]> = {
+  ready: ['Ready', 'Вільний переклад, суспільне надбання'],
+  licensed: ['Licensed', 'Захищений авторським правом: потрібен дозвіл правовласника'],
+  unknown: ['Статус невідомий', 'Перевірте умови використання у видавця']
+}
+const LicenseBadge = ({ license }: { license: License }) => <span className={`badge ${license}`} title={LICENSES[license][1]}>{LICENSES[license][0]}</span>
+const size = (b: BibleStats): string => `книг: ${b.books}, розділів: ${b.chapters}, віршів: ${b.verses}`
+
+/** Спершу показує знайдене, записує лише після підтвердження. Наперед вибрано українське. */
+export function ImportDialog({ scan, commit, onClose }: { scan: ImportScan; commit: (ids: string[]) => Promise<ImportResult>; onClose: () => void }) {
+  const [chosen, setChosen] = useState(() => new Set([...scan.books, ...scan.bibles].filter((x) => x.lang === 'uk').map((x) => x.id)))
+  const [state, setState] = useState<'choose' | 'busy' | ImportResult>('choose')
+  const [error, setError] = useState('')
+  const toggle = (id: string): void => setChosen((c) => { const n = new Set(c); if (!n.delete(id)) n.add(id); return n })
+  const run = async (): Promise<void> => {
+    setState('busy')
+    setError('')
+    try {
+      setState(await commit([...chosen]))
+    } catch (e) {
+      setState('choose')
+      setError(`Не вдалося записати дані на диск. ${(e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')}`)
+    }
+  }
+  const done = typeof state === 'object' ? state : null
+  const skipped = [...scan.books, ...scan.bibles].filter((x) => !chosen.has(x.id))
+  const empty = scan.books.length + scan.bibles.length === 0
   return (
-    <Modal title="Імпорт" onClose={onClose} footer={<button className="primary end" onClick={onClose}>Готово</button>}>
-      {songs.length + translations.length === 0 && <p>Пісенників і перекладів Біблії тут не знайдено.</p>}
-      {songs.length > 0 && <p>Додано пісень: {added}{skipped > 0 && `. Уже були в бібліотеці: ${skipped}`}</p>}
-      {translations.length > 0 && (
-        <div><h3>Переклади Біблії</h3><ul>{translations.map((t) => <li key={t.id}>{t.name}</li>)}</ul></div>
+    <Modal
+      wide
+      title="Імпорт"
+      onClose={onClose}
+      footer={
+        done || empty ? (
+          <button className="primary end" onClick={onClose}>Готово</button>
+        ) : (
+          <>
+            <button className="end" disabled={state === 'busy'} onClick={onClose}>Скасувати</button>
+            <button className="primary" disabled={state === 'busy' || !chosen.size} onClick={() => void run()}>{state === 'busy' ? 'Записую…' : `Імпортувати вибране (${chosen.size})`}</button>
+          </>
+        )
+      }
+    >
+      {error && <p className="speech-error" role="alert">{error}</p>}
+      {empty && <p>Пісенників і перекладів Біблії тут не знайдено.</p>}
+      {done && (
+        <>
+          {scan.books.length > 0 && <p>Додано пісень: {done.added}. Уже були в бібліотеці: {done.duplicates}</p>}
+          {done.translations.length > 0 && <div><h3>Додано переклади</h3><ul>{done.translations.map((t) => <li key={t.id}>{t.name}: {size(t)}</li>)}</ul></div>}
+          {skipped.length > 0 && <div><h3>Пропущено, бо не вибрано</h3><ul className="hint">{skipped.map((x) => <li key={x.id}>{x.name} ({x.file}), {LANGS[x.lang] ?? x.lang}</li>)}</ul></div>}
+        </>
       )}
-      {failed.length > 0 && <div><h3>Не вдалося прочитати</h3><ul className="hint">{failed.map((f, i) => <li key={i}>{f}</li>)}</ul></div>}
+      {!done && scan.bibles.length > 0 && (
+        <div>
+          <h3>Переклади Біблії</h3>
+          <ul className="pick">
+            {scan.bibles.map((b) => (
+              <li key={b.id}>
+                <Check label={b.name} checked={chosen.has(b.id)} onChange={() => toggle(b.id)} />
+                <LicenseBadge license={b.license} />
+                <small>{b.file}, {LANGS[b.lang] ?? b.lang}, {size(b)}{b.partial && ', частковий'}{b.exists && ', оновить наявний'}</small>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {!done && scan.books.length > 0 && (
+        <div>
+          <h3>Пісенники</h3>
+          <ul className="pick">
+            {scan.books.map((b) => (
+              <li key={b.id}>
+                <Check label={b.name} checked={chosen.has(b.id)} onChange={() => toggle(b.id)} />
+                <small>{b.file}, {LANGS[b.lang] ?? b.lang}, пісень: {b.count}</small>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {scan.failed.length > 0 && <div><h3>Не вдалося прочитати</h3><ul className="hint">{scan.failed.map((f, i) => <li key={i}>{f}</li>)}</ul></div>}
+    </Modal>
+  )
+}
+
+export function TranslationsDialog({ translations, add, remove, onClose }: {
+  translations: TranslationInfo[]
+  add: () => void
+  remove: (t: TranslationInfo) => void
+  onClose: () => void
+}) {
+  return (
+    <Modal wide title="Переклади Біблії" onClose={onClose} footer={<button className="primary" onClick={add}>Додати переклад</button>}>
+      <ul className="pick">
+        {translations.map((t) => (
+          <li key={t.id}>
+            <b>{t.name}</b>
+            <LicenseBadge license={t.license} />
+            <small>{LANGS[t.lang] ?? t.lang}, {size(t)}{t.partial && ', частковий'}</small>
+            {t.custom && <button className="icon end" aria-label={`Видалити переклад ${t.name}`} onClick={() => remove(t)}><Trash2 size={16} /></button>}
+          </li>
+        ))}
+      </ul>
+      <p className="hint">Підходять модулі BibleQuote (.zip або bibleqt.ini), MyBible (.SQLite3) і JSON. Ready означає вільний переклад, Licensed: потрібен дозвіл правовласника.</p>
     </Modal>
   )
 }

@@ -68,7 +68,19 @@ const pick = (app, files) =>
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths })
   }, files)
 
+// Дані старої програми поруч із новою, ще порожньою текою
+mkdirSync(join(dir, 'PresentFlow'), { recursive: true })
+writeFileSync(join(dir, 'PresentFlow', 'songs.json'), JSON.stringify({
+  songs: [
+    { id: 'o1', title: 'Боже великий, єдиний', author: '', themeId: null, text: '[Куплет 1]\nБоже великий, єдиний,\nНам Україну храни\n\n[Куплет 2]\nСвітлом науки і знання\n\n[Куплет 3]\nМолимось, Боже єдиний\n\n[Закінчення]\nІ многая, многая літа.' },
+    { id: 'o2', title: 'Amazing Grace', author: 'John Newton', themeId: null, text: '[Verse 1]\nAmazing grace! how sweet the sound\nThat saved a wretch like me!\nI once was lost, but now am found\nWas blind, but now I see.\n\n[Verse 2]\nTwas grace that taught my heart to fear\nAnd grace my fears relieved' }
+  ]
+}))
 let { app, page } = await launch()
+await step('дані зі старої теки PresentFlow перенесено', async () => {
+  await page.getByText('Дані зі старої теки перенесено. Пісень: 2').waitFor()
+  await page.getByRole('status').getByRole('button', { name: 'Закрити' }).click()
+})
 let output
 const live = () => output.locator('[data-live-body]')
 
@@ -285,11 +297,14 @@ await step('план зберігається після перезапуску'
 
 await step('імпорт .txt, теки з модулями та помилка в перекладі', async () => {
   const done = () => page.getByRole('button', { name: 'Готово' }).click()
+  const commit = () => page.getByRole('button', { name: /Імпортувати вибране/ }).click()
   const txt = join(dir, 'Нова.txt')
   writeFileSync(txt, '\uFEFFРядок один\r\n\r\nРядок два')
   await page.getByRole('tab', { name: 'Пісні' }).click()
   await pick(app, [txt])
   await page.getByRole('button', { name: 'Імпорт' }).click()
+  await page.getByLabel('Окремі пісні').check()
+  await commit()
   await page.getByText('Додано пісень: 1').waitFor()
   await done()
   await page.getByRole('heading', { name: 'Нова' }).waitFor()
@@ -305,6 +320,10 @@ await step('імпорт .txt, теки з модулями та помилка 
   await pick(app, [join(dir, 'Modules')])
   await page.getByRole('button', { name: 'Налаштування', exact: true }).click()
   await page.getByRole('button', { name: 'Вибрати теку VisioBible' }).click()
+  await page.getByLabel('Друга база').check()
+  await page.getByLabel('Наш переклад').check()
+  await shot(page, 'import-review')
+  await commit()
   await page.getByText('Друга база').waitFor()
   await shot(page, 'imported')
   await done()
@@ -317,12 +336,17 @@ await step('імпорт .txt, теки з модулями та помилка 
   await app.evaluate(({ dialog }) => {
     dialog.showMessageBox = async () => ({ response: 0 })
   })
-  await page.getByRole('button', { name: 'Видалити переклад' }).click()
+  await page.getByRole('button', { name: 'Керувати перекладами' }).click()
+  await shot(page, 'translations')
+  await page.getByRole('button', { name: 'Видалити переклад Наш переклад' }).click()
+  await page.getByText('Наш переклад', { exact: true }).first().waitFor({ state: 'detached' }).catch(() => {})
+  await page.keyboard.press('Escape')
   await page.getByRole('option', { name: 'Наш переклад' }).waitFor({ state: 'detached' })
 
   const bad = join(dir, 'bad.json')
   writeFileSync(bad, '{"books":[]}')
   await pick(app, [bad])
+  await page.getByRole('button', { name: 'Керувати перекладами' }).click()
   await page.getByRole('button', { name: 'Додати переклад' }).click()
   await page.getByText('66 книг').waitFor()
   await done()
@@ -330,6 +354,7 @@ await step('імпорт .txt, теки з модулями та помилка 
 
 await step('архів із даними VisioBible, пісня за номером', async () => {
   const done = () => page.getByRole('button', { name: 'Готово' }).click()
+  const commit = () => page.getByRole('button', { name: /Імпортувати вибране/ }).click()
   const zip = join(dir, 'VisioBible_data.zip')
   const verses = Array.from({ length: 18 }, (_, i) => ({ n: i + 1, text: `Вірш ${i + 1} про любов Божу до світу` }))
   const bible = { key: 'og', title: 'Огієнко (Біблія)', books: [{ no: 43, name: 'Івана', chapters: [1, 2, 3].map((n) => ({ n, verses })) }] }
@@ -341,6 +366,7 @@ await step('архів із даними VisioBible, пісня за номер�
   await page.getByRole('tab', { name: 'Пісні' }).click()
   await pick(app, [zip])
   await page.getByRole('button', { name: 'Імпорт' }).click()
+  await commit()
   await page.getByText('Додано пісень: 300').waitFor()
   await done()
   await page.getByLabel('Пошук пісень').fill('217')
@@ -350,9 +376,19 @@ await step('архів із даними VisioBible, пісня за номер�
   await shot(page, 'songs-many')
 })
 
+await step('імпортоване лишається після перезапуску', async () => {
+  await app.close()
+  ;({ app, page } = await launch())
+  await page.getByRole('tab', { name: 'Пісні' }).click()
+  await page.getByLabel('Пошук пісень').fill('217')
+  await page.locator('.list li').first().getByText('Пісня 217').waitFor()
+  await page.getByRole('tab', { name: 'Біблія' }).click()
+  await page.getByRole('option', { name: 'Огієнко', exact: true }).first().waitFor({ state: 'attached' })
+})
+
 await step('два переклади, кілька віршів разом, історія', async () => {
   await page.getByRole('tab', { name: 'Біблія' }).click()
-  await page.getByLabel('Переклад', { exact: true }).selectOption({ label: 'Огієнко (Біблія)' })
+  await page.getByLabel('Переклад', { exact: true }).selectOption({ label: 'Огієнко' })
   await page.getByLabel('Другий переклад').selectOption({ label: '+ King James Version' })
   await page.getByLabel('Пошук у Біблії').fill('Ів 3:16-17')
   await page.keyboard.press('Enter')

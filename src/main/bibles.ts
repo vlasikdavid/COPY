@@ -1,14 +1,35 @@
 import { existsSync, readdirSync } from 'node:fs'
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, stat } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { basename, join } from 'node:path'
+import { writeSafe } from './files'
 import { normalize } from '../shared/text'
 import { mapPlace } from '../shared/versification'
-import type { BibleFile, BibleHit, QuoteHit, TranslationInfo } from '../shared/types'
+import { inCatalog } from '../shared/catalog'
+import type { BibleFile, BibleHit, BibleStats, QuoteHit, TranslationInfo } from '../shared/types'
 
 /** Початок слова замість цілого: «полюбив» і «полюбивши» вважаємо одним. */
 const stems = (s: string): string[] =>
   normalize(s).split(' ').filter((w) => w.length > 2).map((w) => w.slice(0, 5))
+
+export function stats(books: BibleFile['books']): BibleStats {
+  const filled = books.map((b) => b.filter((c) => c.some(Boolean)))
+  const count = filled.filter((b) => b.length).length
+  return {
+    books: count,
+    chapters: filled.reduce((n, b) => n + b.length, 0),
+    verses: filled.reduce((n, b) => n + b.reduce((m, c) => m + c.filter(Boolean).length, 0), 0),
+    partial: count < 66
+  }
+}
+
+export function describe(f: BibleFile, custom: boolean): TranslationInfo {
+  const c = inCatalog(f.source ?? '', f.name)
+  return {
+    id: f.id, short: custom && c ? c.uk.split(/ \(|,/)[0] : f.short, name: custom && c ? c.uk : f.name, nameEn: c?.en ?? f.name,
+    lang: f.lang, license: c?.license ?? 'unknown', custom, ...stats(f.books)
+  }
+}
 
 export class Bibles {
   private cache = new Map<string, Promise<BibleFile>>()
@@ -43,8 +64,7 @@ export class Bibles {
     const out: TranslationInfo[] = []
     for (const id of [...custom, ...ids(this.builtin).sort().reverse()]) {
       try {
-        const { short, name, lang } = await this.get(id)
-        out.push({ id, short, name, lang, custom: custom.includes(id) })
+        out.push(describe(await this.get(id), custom.includes(id)))
       } catch (e) {
         console.error(`Переклад ${id} не читається`, e)
       }
@@ -52,15 +72,29 @@ export class Bibles {
     return out
   }
 
-  /** Повторний імпорт перекладу з тією самою назвою замінює попередній. */
+  /** Той самий переклад з іншого джерела оновлює наявний, а не з'являється вдруге. */
+  async existing(parsed: Omit<BibleFile, 'id'>): Promise<string | null> {
+    const entry = inCatalog(parsed.source ?? '', parsed.name)
+    for (const t of await this.list()) {
+      if (!t.custom) continue
+      const f = await this.get(t.id)
+      if (f.name === parsed.name || (entry && inCatalog(f.source ?? '', f.name)?.key === entry.key)) return t.id
+    }
+    return null
+  }
+
   async add(parsed: Omit<BibleFile, 'id'>): Promise<TranslationInfo> {
-    const id = `own-${createHash('sha256').update(parsed.name).digest('hex').slice(0, 10)}`
+    const id = (await this.existing(parsed)) ?? `own-${createHash('sha256').update(parsed.name).digest('hex').slice(0, 10)}`
     await mkdir(this.custom, { recursive: true })
-    await writeFile(join(this.custom, `${id}.json`), JSON.stringify({ id, ...parsed }))
+    const path = join(this.custom, `${id}.json`)
+    const content = JSON.stringify({ id, ...parsed })
+    await writeSafe(path, content)
+    // Перевіряємо сам диск: повний диск чи антивірус можуть обрізати файл без помилки.
+    if ((await stat(path)).size !== Buffer.byteLength(content)) throw new Error(`Переклад «${parsed.name}» записався не повністю`)
     this.cache.delete(id)
     this.index.delete(id)
     this.quotes.delete(id)
-    return { id, short: parsed.short, name: parsed.name, lang: parsed.lang, custom: true }
+    return describe({ id, ...parsed }, true)
   }
 
   async remove(id: string): Promise<void> {

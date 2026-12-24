@@ -1,12 +1,12 @@
 import { AlarmClock, BookOpen, Image, ListMusic, Megaphone, MonitorUp, Music, Palette, Pencil, Plus, Presentation, Settings as Gear, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import type { BibleOpen, CustomDeck, HistoryItem, ImportedSong, ImportResult, Library, LiveState, MediaItem, OutputsState, PlanItem, Song, TranslationInfo } from '../../shared/types'
+import type { BibleOpen, CustomDeck, HistoryItem, ImportResult, ImportScan, Library, LiveState, MediaItem, OutputsState, PlanItem, Song, TranslationInfo } from '../../shared/types'
 import { formatRef } from '../../shared/bible'
 import { buildDeck, idleBackdrop, type Chapter, type DeckSlide, type Open } from './deck'
 import { newDeck, SlideEditor } from './editor'
 import { ListeningPanel, useListening, type Detection } from './listening'
-import { AlertDialog, ImportedDialog, OutputsDialog, SettingsDialog, SongDialog, SpeechDialog, TextDialog, ThemesDialog, TimerDialog } from './dialogs'
+import { AlertDialog, ImportDialog, OutputsDialog, SettingsDialog, SongDialog, SpeechDialog, TextDialog, ThemesDialog, TimerDialog, TranslationsDialog } from './dialogs'
 import { BibleTab, DecksTab, MediaTab, PlanTab, SongsTab, type Tab } from './library'
 import { backgroundOf, LiveView, Thumb, TimerText } from './slides'
 import { CrashGuard, Empty, Segmented } from './ui'
@@ -16,7 +16,8 @@ import './operator.css'
 type DialogState =
   | { kind: 'themes' | 'timer' | 'alert' | 'outputs' | 'settings' | 'speech' }
   | { kind: 'deck'; deck: CustomDeck }
-  | { kind: 'imported'; result: ImportResult; added: number }
+  | { kind: 'import'; scan: ImportScan }
+  | { kind: 'translations' }
   | { kind: 'song'; song: Song | null }
   | { kind: 'text'; item: Extract<PlanItem, { kind: 'text' }> | null }
 
@@ -41,6 +42,7 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
   const [chapter, setChapter] = useState<Chapter>({ id: '', verses: [], second: [] })
   const [dialog, setDialog] = useState<DialogState | null>(null)
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
   const grid = useRef<HTMLDivElement>(null)
 
   const fail = useCallback((e: unknown) => {
@@ -83,6 +85,7 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
     const offLive = window.svitlo.onLive(accept)
     const offOutputs = window.svitlo.onOutputs(setOutputs)
     reload().catch(fail)
+    window.svitlo.notices().then((n) => n.length && setNotice(n.join(' ')), fail)
     return () => {
       offLive()
       offOutputs()
@@ -91,29 +94,24 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
 
   const importFrom = async (source: 'songs' | 'bible' | 'folder'): Promise<void> => {
     try {
-      const r = await window.svitlo.importModules(source)
-      if (!r) return
-      // Повторний імпорт того самого пісенника не створює копій.
-      const id = (s: ImportedSong): string => JSON.stringify([s.book ?? '', s.number ?? '', s.title, s.text])
-      const known = new Set(lib.songs.map(id))
-      const songs: Song[] = []
-      for (const s of r.songs) {
-        if (known.has(id(s))) continue
-        known.add(id(s))
-        songs.push({ ...s, id: crypto.randomUUID(), themeId: null })
-      }
-      if (songs.length) save({ songs: [...lib.songs, ...songs] })
-      if (r.translations.length) {
-        await reload()
-        // Вбудований переклад Куліша потрібен лише доти, доки немає сучаснішого.
-        const best = r.translations.find((t) => /ог[іи][єе]нк/i.test(t.name)) ?? r.translations[0]
-        if (['kp', 'kjv'].includes(lib.settings.translation)) save({ settings: { ...lib.settings, translation: best.id } })
-      }
-      if (songs.length === 1) setOpen({ kind: 'song', songId: songs[0].id })
-      setDialog({ kind: 'imported', result: r, added: songs.length })
+      const scan = await window.svitlo.scanModules(source)
+      if (scan) setDialog({ kind: 'import', scan })
     } catch (e) {
       fail(e)
     }
+  }
+  const commitImport = async (ids: string[]): Promise<ImportResult> => {
+    const r = await window.svitlo.commitImport(ids)
+    // Головний процес уже записав пісні на диск, тут лише показуємо новий список.
+    setLib((l) => ({ ...l, songs: r.songs }))
+    if (r.translations.length) {
+      await reload()
+      // Вбудований переклад Куліша потрібен лише доти, доки немає сучаснішого.
+      const best = r.translations.find((t) => t.nameEn === 'Ohienko') ?? r.translations.find((t) => t.lang === 'uk' && !t.partial)
+      if (best && ['kp', 'kjv'].includes(lib.settings.translation)) save({ settings: { ...lib.settings, translation: best.id } })
+    }
+    if (r.added === 1) setOpen({ kind: 'song', songId: r.songs[r.songs.length - 1].id })
+    return r
   }
 
   const setOpen = useCallback((o: Open, plan?: string) => {
@@ -278,6 +276,26 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
     setOpen(item, item.id)
     setDialog(null)
   }
+  const removeTranslation = async (t: TranslationInfo): Promise<void> => {
+    if (!(await window.svitlo.confirm(`Видалити переклад «${t.name}» з програми?`, 'Видалити'))) return
+    try {
+      await window.svitlo.removeTranslation(t.id)
+      const next = translations.find((x) => x.id !== t.id)!.id
+      const { settings } = lib
+      save({
+        settings: {
+          ...settings,
+          translation: settings.translation === t.id ? next : settings.translation,
+          secondTranslation: settings.secondTranslation === t.id ? null : settings.secondTranslation
+        },
+        plan: lib.plan.map((p) => (p.kind === 'bible' && p.translation === t.id ? { ...p, translation: next } : p))
+      })
+      if (open?.kind === 'bible' && open.translation === t.id) setOpen({ ...open, translation: next })
+      await reload()
+    } catch (e) {
+      fail(e)
+    }
+  }
   const saveDeck = (d: CustomDeck): void => {
     save({ decks: lib.decks.some((x) => x.id === d.id) ? lib.decks.map((x) => (x.id === d.id ? d : x)) : [...lib.decks, d] })
     setOpen({ kind: 'deck', deckId: d.id })
@@ -334,7 +352,7 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
         <div className="tab-body" role="tabpanel">
           {tab === 'plan' && <PlanTab {...props} planId={planId} editText={(item) => setDialog({ kind: 'text', item })} />}
           {tab === 'songs' && <SongsTab {...props} importFrom={(f) => void importFrom(f)} editSong={(s) => setDialog({ kind: 'song', song: s })} />}
-          {tab === 'bible' && <BibleTab {...props} importFrom={(f) => void importFrom(f)} translations={translations} reload={reload} />}
+          {tab === 'bible' && <BibleTab {...props} translations={translations} manage={() => setDialog({ kind: 'translations' })} />}
           {tab === 'decks' && <DecksTab {...props} edit={(deck) => setDialog({ kind: 'deck', deck: deck ?? newDeck() })} />}
           {tab === 'media' && <MediaTab {...props} />}
         </div>
@@ -413,7 +431,9 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
       {dialog?.kind === 'settings' && <SettingsDialog lib={lib} save={save} importFolder={() => void importFrom('folder')} onClose={close} />}
       {dialog?.kind === 'speech' && <SpeechDialog lib={lib} save={save} onClose={close} />}
       {dialog?.kind === 'deck' && <SlideEditor deck={dialog.deck} media={lib.media} onSave={saveDeck} onDelete={lib.decks.some((d) => d.id === dialog.deck.id) ? deleteDeck : null} onImport={importMedia} onClose={close} />}
-      {dialog?.kind === 'imported' && <ImportedDialog result={dialog.result} added={dialog.added} onClose={close} />}
+      {dialog?.kind === 'import' && <ImportDialog scan={dialog.scan} commit={commitImport} onClose={close} />}
+      {dialog?.kind === 'translations' && <TranslationsDialog translations={translations} add={() => void importFrom('bible')} remove={(t) => void removeTranslation(t)} onClose={close} />}
+      {notice && !error && <div className="toast info" role="status"><span>{notice}</span><button className="icon" aria-label="Закрити" onClick={() => setNotice('')}><X size={16} /></button></div>}
       {error && <div className="toast" role="alert"><span>{error}</span><button className="icon" aria-label="Закрити" onClick={() => setError('')}><X size={16} /></button></div>}
     </div>
   )

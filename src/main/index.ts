@@ -1,11 +1,14 @@
+import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, safeStorage, session, systemPreferences } from 'electron'
 import { emptyLive } from '../shared/defaults'
-import type { ImportResult, Library, LiveState, MediaItem, OutputRole, TranslationInfo } from '../shared/types'
-import { Bibles } from './bibles'
+import type { BibleFile, ImportedSong, ImportResult, ImportScan, Library, LiveState, MediaItem, OutputRole, ScannedBible, TranslationInfo } from '../shared/types'
+import { mergeSongs } from '../shared/songs'
+import { Bibles, describe } from './bibles'
 import { importPaths } from './import'
 import { importFile, MEDIA_EXTENSIONS, removeFile, serve } from './media'
+import { migrate } from './migrate'
 import { ObsServer } from './obs'
 import { Outputs } from './outputs'
 import { Speech } from './speech'
@@ -27,7 +30,15 @@ function load(win: BrowserWindow, page: 'index' | 'output', role?: OutputRole): 
 function start(): void {
   const userData = app.getPath('userData')
   const mediaDir = join(userData, 'media')
+  const notices: string[] = []
+  const moved = migrate(userData)
+  if (moved?.from.length) notices.push(`Дані зі старої теки перенесено. Пісень: ${moved.songs}, перекладів: ${moved.bibles}.`)
+  if (moved?.errors.length) notices.push(`Не вдалося перенести дані зі старої теки. ${moved.errors.join('; ')}`)
   const store = new Store(userData)
+  if (store.recovered) notices.push(`Повернуто пісні з резервної копії: ${store.recovered}.`)
+  store.settle().catch((e) => notices.push(`Не вдалося зберегти пісні. ${e instanceof Error ? e.message : e}`))
+  /** Прочитане під час перегляду чекає тут на підтвердження оператора. */
+  const scanned = new Map<string, { songs?: ImportedSong[]; bible?: Omit<BibleFile, 'id'> }>()
   const bibles = new Bibles(
     app.isPackaged ? join(process.resourcesPath, 'bibles') : join(app.getAppPath(), 'resources/bibles'),
     join(userData, 'bibles')
@@ -123,7 +134,7 @@ function start(): void {
     await store.save(patch)
     if (patch.settings) await obs.set(patch.settings.obs, patch.settings.obsPort)
   })
-  ipcMain.handle('modules:import', async (_e, source: 'songs' | 'bible' | 'folder'): Promise<ImportResult | null> => {
+  ipcMain.handle('modules:scan', async (_e, source: 'songs' | 'bible' | 'folder'): Promise<ImportScan | null> => {
     let paths: string[] = []
     if (source === 'songs') paths = await pick('Пісні та пісенники', ['vbm', 'txt', 'zip', 'json'], true)
     else if (source === 'bible') paths = await pick('Переклади Біблії', ['sqlite3', 'SQLite3', 'zip', 'ini', 'json'], true)
@@ -133,10 +144,29 @@ function start(): void {
     }
     if (!paths.length) return null
     const found = await importPaths(paths)
-    const translations: TranslationInfo[] = []
-    for (const b of found.bibles) translations.push(await bibles.add(b))
-    return { songs: found.songs, translations, failed: found.failed }
+    scanned.clear()
+    const books = found.books.map((b, i) => {
+      scanned.set(`b${i}`, { songs: b.songs })
+      return { id: `b${i}`, file: b.file, name: b.name, lang: b.lang, count: b.songs.length }
+    })
+    const list: ScannedBible[] = []
+    for (const [i, b] of found.bibles.entries()) {
+      scanned.set(`t${i}`, { bible: b })
+      const { name, nameEn, lang, license, books: n, chapters, verses, partial } = describe({ id: '', ...b }, true)
+      list.push({ id: `t${i}`, file: b.source, name, nameEn, lang, license, books: n, chapters, verses, partial, exists: !!(await bibles.existing(b)) })
+    }
+    return { books, bibles: list, failed: found.failed }
   })
+  ipcMain.handle('modules:commit', async (_e, ids: string[]): Promise<ImportResult> => {
+    const chosen = ids.flatMap((id) => scanned.get(id) ?? [])
+    const translations: TranslationInfo[] = []
+    for (const c of chosen) if (c.bible) translations.push(await bibles.add(c.bible))
+    const { added, duplicates } = mergeSongs(store.data.songs, chosen.flatMap((c) => c.songs ?? []), randomUUID)
+    if (added.length) await store.save({ songs: [...store.data.songs, ...added] })
+    scanned.clear()
+    return { songs: store.data.songs, added: added.length, duplicates, translations }
+  })
+  ipcMain.handle('notices', () => notices.splice(0))
   ipcMain.handle('bible:remove', (_e, id: string) => bibles.remove(id))
   ipcMain.handle('media:import', async () => {
     const out: MediaItem[] = []

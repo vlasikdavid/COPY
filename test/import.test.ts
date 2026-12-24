@@ -6,6 +6,8 @@ import { strToU8, zipSync } from 'fflate'
 import { describe, expect, it } from 'vitest'
 import { importPaths } from '../src/main/import'
 import { readTxt, readVbm } from '../src/main/import/songs'
+import { inCatalog } from '../src/shared/catalog'
+import { detectLanguage } from '../src/shared/language'
 import { makeVbm } from './vbm'
 
 const tmp = (): string => mkdtempSync(join(tmpdir(), 'svitlo-import-test-'))
@@ -80,10 +82,12 @@ describe('тека VisioBible', () => {
     writeFileSync(join(mod, 'tob.htm'), '<h4>1</h4><p>1 Товит')
     writeFileSync(join(dir, 'Modules', 'пісні.vbm'), makeVbm('П', [{ title: 'А', author: '', number: '1', parts: [['', 'а']] }]))
     writeFileSync(join(dir, 'Modules', 'зламаний.vbm'), 'VisioBibleModule')
+    writeFileSync(join(dir, 'Modules', 'самотній.vbi'), 'x')
+    writeFileSync(join(dir, 'Modules', 'пісні.vbi'), 'x')
     writeFileSync(join(dir, 'readme.txt'), 'не пісня')
     const r = await importPaths([dir])
-    expect(r.songs.map((s) => s.title)).toEqual(['А'])
-    expect(r.failed).toHaveLength(1)
+    expect(r.books.map((b) => [b.file, b.songs.length])).toEqual([['пісні.vbm', 1]])
+    expect(r.failed).toEqual([expect.stringContaining('зламаний.vbm'), expect.stringContaining('самотній.vbi')])
     expect(r.bibles).toHaveLength(1)
     const b = r.bibles[0]
     expect(b.name).toBe('Тестовий переклад')
@@ -116,4 +120,23 @@ describe('тека VisioBible', () => {
     expect(r.bibles[0].books[0][0][0]).toBe('На початку Бог')
     expect(r.bibles[0].books[65][21][20]).toBe('Амінь')
   })
+})
+
+describe('мова', () => {
+  it.each([
+    ['uk', 'Отче наш, що єси на небесах! Нехай святиться ім’я Твоє, нехай прийде Царство Твоє'],
+    ['ru', 'Отче наш, сущий на небесах! да святится имя Твое; да приидет Царствие Твое, чтобы мы были'],
+    ['be', 'Ойча наш, Каторы ёсць у небе, свяціся імя Тваё, прыйдзі Валадарства Тваё, будзь воля Твая, як у небе, і хлеб наш штодзённы дай нам, каб мы жылі ў любові'],
+    ['pl', 'Ojcze nasz, któryś jest w niebie, święć się imię Twoje, przyjdź królestwo Twoje, bądź wola Twoja'],
+    ['en', 'Our Father who art in heaven, hallowed be thy name and the kingdom of my Lord'],
+    ['de', 'Vater unser im Himmel, geheiligt werde dein Name, dein Reich komme, führe uns nicht, erlöse uns von dem Bösen, für Größe']
+  ])('%s', (lang, text) => expect(detectLanguage(text)).toBe(lang))
+})
+
+describe('відомі переклади', () => {
+  it.each([
+    ['UA_Ogienko', 'Огієнко', 'licensed'], ['UA_Turkonyak', 'Турконяк', 'licensed'], ['UA_Kulish', 'Куліш', 'ready'], ['UA_Homenko', 'Хоменко', 'licensed'],
+    ['UA_Gyzha', 'Гижа', 'licensed'], ["cuv'23", 'Сучасний переклад (CUV)', 'licensed'], ['RU_RST', 'РСТ, Синодальний', 'ready'], ['ubt2020', 'Турконяк 2020 (УБТ)', 'licensed']
+  ])('%s', (folder, name, license) => expect(inCatalog(folder, '')).toMatchObject({ uk: name, license }))
+  it('невідомий не вгадується', () => expect(inCatalog('XX_New', 'Новий текст')).toBeUndefined())
 })
