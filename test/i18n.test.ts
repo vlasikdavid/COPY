@@ -36,7 +36,7 @@ describe('словники', () => {
   it('в інтерфейсі не лишилося неперекладених рядків', () => {
     const left: string[] = []
     for (const f of walk('src/renderer/src').filter((x) => /\.tsx?$/.test(x))) {
-      const code = readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*/g, '')
+      const code = readFileSync(f, 'utf8').replace(/\r/g, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*/g, '')
       for (const m of code.matchAll(/[^\n]*\p{Script=Cyrillic}[^\n]*/gu)) {
         if (!/^(\s*<span className="brand">Світло<\/span>|.*'Аа'.*|.*'Українська'.*)$/.test(m[0])) left.push(`${f}: ${m[0].trim()}`)
       }
