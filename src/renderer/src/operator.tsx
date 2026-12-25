@@ -468,7 +468,7 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
             <button className="icon" aria-label={t('main.removeTheMessage')} onClick={() => update({ alert: null })}><X size={16} /></button>
           </div>
         )}
-        <ListeningPanel state={listening} singing={singing} settings={lib.settings} openSettings={() => setDialog({ kind: 'settings', section: 'speech' })} onShow={showDetection} onOpen={(d) => { setTab('bible'); setOpen(toOpen(d)) }} />
+        <ListeningPanel state={listening} singing={singing} mainTranslation={translations.find((x) => x.id === lib.settings.translation)?.short ?? ''} settings={lib.settings} openSettings={() => setDialog({ kind: 'settings', section: 'speech' })} onShow={showDetection} onOpen={(d) => { setTab('bible'); setOpen(toOpen(d)) }} />
         <h2>{t('main.next')}</h2>
         <div className="thumb big next">{live.next && <Thumb slide={live.next} />}</div>
       </aside>

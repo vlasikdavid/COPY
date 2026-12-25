@@ -636,6 +636,7 @@ await step('слухання: посилання, цитати, режими, к
   say('і прочитаємо шістнадцятий вірш.')
   await card('Івана 3:16').getByText('точно').waitFor()
   await card('Івана 3:16').getByText('Вірш 16 про любов').waitFor()
+  await card('Івана 3:16').getByText('Огієнко').waitFor()
   await monitor.getByText('Віра, надія').waitFor()
   await shot(page, 'listening')
   await card('Івана 3:16').getByRole('button', { name: 'Вивести' }).click()

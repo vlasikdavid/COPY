@@ -193,10 +193,12 @@ export function useListening(settings: Settings, onAuto: (d: Detection) => void,
 
 const titles = (): Record<Status, string> => ({ off: t('dialogs.off'), connecting: t('listening.connecting'), listening: t('listening.listening'), reconnecting: t('listening.reconnecting'), error: t('listening.error') })
 
-export function ListeningPanel({ state, settings, singing, openSettings, onShow, onOpen }: {
+export function ListeningPanel({ state, settings, singing, mainTranslation, openSettings, onShow, onOpen }: {
   state: ReturnType<typeof useListening>
   settings: Settings
   singing: boolean
+  /** Коротка назва основного перекладу: ним показуються названі місця */
+  mainTranslation: string
   openSettings: () => void
   onShow: (d: Detection) => void
   onOpen: (d: Detection) => void
@@ -240,7 +242,7 @@ export function ListeningPanel({ state, settings, singing, openSettings, onShow,
                       <b>{d.kind === 'quote' && d.to! > d.from! ? t('det.looksLike', { p0: ref }) : ref}</b>
                       <span className={`badge ${d.kind === 'reference' ? 'ready' : 'licensed'}`}>{t(d.kind === 'reference' ? 'det.exact' : 'det.likely')}</span>
                     </span>
-                    {d.found.length > 0 && <small>{d.found.join(', ')}</small>}
+                    <small>{d.found.join(', ') || mainTranslation}</small>
                     <span className="found-text">{d.text}</span>
                   </button>
                   <div className="tools">
