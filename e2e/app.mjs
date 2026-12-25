@@ -94,6 +94,8 @@ const live = () => output.locator('[data-live-body]')
 
 await step('KJV спершу приховано, його можна повернути', async () => {
   await page.getByRole('tab', { name: 'Біблія' }).click()
+  // Переклади завантажуються після відкриття вікна
+  await page.getByLabel('Переклад', { exact: true }).locator('option').first().waitFor({ state: 'attached' })
   assert.equal(await page.getByLabel('Переклад', { exact: true }).locator('option').count(), 1)
   await openSettings('Біблія')
   await page.getByLabel('King James Version').check()
