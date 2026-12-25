@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net'
 import { afterEach, describe, expect, it } from 'vitest'
 import { WebSocketServer, type WebSocket as Ws } from 'ws'
 import { ObsServer } from '../src/main/obs'
-import { Speech } from '../src/main/speech'
+import { KEYTERMS, Speech, speechQuery } from '../src/main/speech'
 import { emptyLive } from '../src/shared/defaults'
 import type { LiveState, SpeechEvent } from '../src/shared/types'
 
@@ -17,6 +17,32 @@ const until = async (ok: () => boolean): Promise<void> => {
   for (let i = 0; i < 300 && !ok(); i++) await new Promise((r) => setTimeout(r, 10))
   expect(ok()).toBe(true)
 }
+
+describe('параметри Deepgram', () => {
+  it('nova-3, українська, проміжні результати, без endpointing, keyterm замість keywords', () => {
+    const q = speechQuery(KEYTERMS)
+    expect(Object.fromEntries(['model', 'language', 'interim_results', 'endpointing'].map((k) => [k, q.get(k)]))).toEqual({
+      model: 'nova-3', language: 'uk', interim_results: 'true', endpointing: 'false'
+    })
+    expect(q.has('keywords')).toBe(false)
+    expect(q.getAll('keyterm')).toEqual(KEYTERMS)
+    expect(KEYTERMS.length).toBeGreaterThan(50)
+    expect(KEYTERMS.length).toBeLessThanOrEqual(100)
+    expect(KEYTERMS.some((k) => k.startsWith('#'))).toBe(false)
+  })
+  it('якщо повний список підказок не прийнято, з’єднується з коротшим', async () => {
+    const seen: number[] = []
+    server = new WebSocketServer({ port: 0, host: '127.0.0.1', verifyClient: (i: { req: { url?: string } }) => {
+      const n = new URL(i.req.url!, 'http://x').searchParams.getAll('keyterm').length
+      seen.push(n)
+      return n <= 50
+    } })
+    await new Promise((r) => server.once('listening', r))
+    speech = new Speech(() => 'k', () => {}, `ws://127.0.0.1:${(server.address() as AddressInfo).port}`)
+    expect(await speech.start()).toBe(true)
+    expect(seen).toEqual([KEYTERMS.length, 50])
+  })
+})
 
 describe('розпізнавання', () => {
   it('передає ключ у заголовку, звук і текст, відновлює зв’язок', async () => {

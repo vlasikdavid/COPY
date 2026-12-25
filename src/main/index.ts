@@ -141,6 +141,7 @@ function start(): void {
     if (process.platform === 'darwin' && !fake && !(await systemPreferences.askForMediaAccess('microphone'))) {
       throw new Error(t('app.macosDoesNotAllowListening'))
     }
+    if (store.data.settings.quoteSuggest) void bibles.warmQuotes().catch(console.error)
     return speech.start()
   })
   ipcMain.handle('speech:stop', () => speech.stop())
@@ -238,7 +239,7 @@ function start(): void {
   ipcMain.handle('bible:chapter', (_e, t: string, b: number, c: number) => bibles.chapter(t, b, c))
   ipcMain.handle('bible:search', (_e, t: string, q: string) => bibles.searchAll(t, q))
   ipcMain.handle('bible:parallel', (_e, t: string, s: string, b: number, c: number) => bibles.parallel(t, s, b, c))
-  ipcMain.handle('bible:quote', (_e, t: string, text: string) => bibles.quote(t, text))
+  ipcMain.handle('bible:quotes', (_e, t: string, text: string, fresh: number) => bibles.findQuotes(t, text, fresh))
   // Не window.confirm: у Windows після нього поля вводу в Electron втрачають фокус.
   ipcMain.handle('confirm', async (_e, message: string, action: string) => {
     if (!operator) return false

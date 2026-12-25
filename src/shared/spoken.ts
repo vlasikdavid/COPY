@@ -1,3 +1,4 @@
+import { bookName } from './bible'
 import { normalize } from './text'
 
 /** Місце з Біблії, почуте в живому мовленні. */
@@ -53,7 +54,8 @@ const find = (list: [RegExp, number][], w: string | undefined): number => (w && 
 
 /** «двадцять третій розділ» → «#23 розділ». Число завжди стає окремим словом із «#». */
 export function numerals(text: string): string {
-  const words = normalize(text).split(' ').filter(Boolean)
+  // «3:16–18»: тире між числами означає діапазон, а normalize його викинув би.
+  const words = normalize(text.replace(/(\d)\s*[-–—]\s*(?=\d)/g, '$1 по ')).split(' ').filter(Boolean)
   const out: string[] = []
   for (let i = 0; i < words.length; i++) {
     const w = words[i]
@@ -135,7 +137,7 @@ const NAMES: [number, string, boolean?][] = [
   [39, '(?:матві|матфе|матте|мате)\\p{L}*', true],
   [40, 'марк(?:а|о|у|ові)', true],
   [41, 'лук(?:а|и|у|ою)', true],
-  [42, '(?:іван|йоан|іоан+)(?:а|у|і|ом)?', true],
+  [42, '(?:(?:іван|йоан|іоан+)(?:а|у|і|ом)?|джон(?:а|у|і)?)', true],
   [43, 'ді(?:і|я|ях|янь|яння|яннях)(?: (?:святих )?апостол\\p{L}*)?', true],
   [44, 'римлян\\p{L}*'],
   [47, 'галат\\p{L}*'],
@@ -162,9 +164,9 @@ const NUMBERED: [number, string][] = [
 ]
 
 const FILL = '(?:книг\\p{L}*|послання|посланні|євангелі\\p{L}*|апостола|святого|пророка|павла|соборн\\p{L}*|від|до|в|у|з|із|де|там|і|й|та|це|читаємо|читаєм|написано|сказано)'
-const CH = '(?:розділ\\p{L}*|глав\\p{L}*)'
-const VS = '(?:вірш\\p{L}*|стих\\p{L}*)'
-const RANGE = '(?: (?:по|до|та|і|й|вірш\\p{L}* по|вірш\\p{L}* до) #(\\d+))?'
+const CH = '(?:розділ\\p{L}*|глав\\p{L}*|chapter)'
+const VS = '(?:вірш\\p{L}*|стих\\p{L}*|verses?)'
+const RANGE = '(?: (?:по|до|та|і|й|вірш\\p{L}* по|вірш\\p{L}* до) #(\\d+)(?!\\d| (?:#|розділ|глав|псал|послання)))?'
 
 type Build = (m: RegExpExecArray) => { chapter: number; from: number | null; to: number | null; sure: boolean } | null
 const num = (s: string | undefined): number | null => (s ? Number(s) : null)
@@ -223,6 +225,11 @@ for (const [book, stem] of NUMBERED) {
   addBook(`#([1-3])(?: ${FILL}){0,6} ${stem}`, (m) => book + Number(m[1]) - 1, 1, false)
 }
 for (const [book, stem, vague] of NAMES) addBook(stem, () => book, 0, !!vague)
+// Англійські назви латиницею: сервіс інколи так записує цитату англійською.
+for (let i = 0; i < 66; i++) {
+  const m = /^(?:(\d) )?(.+)$/.exec(normalize(bookName(i, 'en')))!
+  addBook(m[1] ? `#${m[1]} ${m[2]}` : m[2], () => i, 0, true)
+}
 // «до коринтян тринадцятий розділ» без номера послання: можливе перше.
 for (const [book, stem] of NUMBERED.filter(([b]) => [45, 51, 53, 59].includes(b))) addBook(`(?:до|послання|послання апостола) ${stem}`, () => book, 0, false, 0.4)
 
@@ -250,8 +257,16 @@ RULES.push({
   }
 })
 
+/** «16 і 18» це два окремі вірші, «16 і 17» та «16 по 18»: діапазон. «З 16 по 5» обмежуємо першим віршем. */
+function places(h: Heard, matched: string): Heard[] {
+  if (h.from === null || h.to === null || h.to === h.from) return [h]
+  if (h.to < h.from) return [{ ...h, to: h.from }]
+  if (h.to > h.from + 1 && new RegExp(` (?:та|і|й) #${h.to}(?!\\d)`, 'u').test(matched)) return [{ ...h, to: h.from }, { ...h, from: h.to }]
+  return [h]
+}
+
 const valid = (h: Heard): boolean =>
-  h.chapter >= 1 && h.chapter <= CHAPTERS[h.book] && (h.from === null || (h.from >= 1 && h.from <= 176 && h.to! >= h.from && h.to! <= 176))
+  h.chapter >= 1 && h.chapter <= CHAPTERS[h.book] && (h.from === null || (h.from >= 1 && h.from <= 176 && h.to! >= 1 && h.to! <= 176))
 
 /** Слухає послідовні фрази й повертає нові місця. Пам'ятає контекст: «Івана, третій розділ» … «шістнадцятий вірш». */
 export class ReferenceListener {
@@ -277,7 +292,7 @@ export class ReferenceListener {
     let common = 0
     while (common < before.length && before[common] === text[common]) common++
 
-    const found: { start: number; end: number; heard: Heard; rule: number }[] = []
+    const found: Heard[] = []
     let last = this.last
     // Довші правила стоять раніше: перекриті ними збіги відкидаємо.
     const taken: [number, number][] = []
@@ -300,22 +315,33 @@ export class ReferenceListener {
       if (!isNew) continue
       const heard = x.r.build(x.m, last)
       if (!heard || !valid(heard)) continue
-      last = heard
-      found.push({ start: x.start, end: x.end, heard, rule: x.rule })
+      const list = places(heard, x.m[0])
+      last = list[list.length - 1]
+      found.push(...list)
     }
     this.last = last
-    return found.map((f) => f.heard)
+    return found
+  }
+
+  /** Розбирає проміжний текст, не запам'ятовуючи його: він ще може змінитися. */
+  peek(phrase: string): Heard[] {
+    const { tail, last } = this
+    const found = this.push(phrase)
+    this.tail = tail
+    this.last = last
+    return found
   }
 }
 
-export type VoiceCommand = 'next' | 'prev' | 'black' | 'clear'
+export type VoiceCommand = 'next' | 'prev' | 'black' | 'clear' | 'clearAll'
 
 /** Лише окрема коротка фраза: «наступний слайд» посеред речення проповіді не є командою. */
 export function voiceCommand(phrase: string): VoiceCommand | null {
   const p = normalize(phrase)
-  if (/^наступн(ий|а) (слайд|куплет)$/.test(p)) return 'next'
-  if (/^попередн(ій|я) (слайд|куплет)$/.test(p)) return 'prev'
-  if (/^чорний екран$/.test(p)) return 'black'
+  if (/^(наступн(ий|а) (слайд|куплет|вірш)|next (slide|verse))$/.test(p)) return 'next'
+  if (/^(попередн(ій|я) (слайд|куплет|вірш)|previous (slide|verse))$/.test(p)) return 'prev'
+  if (/^(чорний екран|show blank)$/.test(p)) return 'black'
   if (/^(прибери|прибрати|очисти) (текст|екран)$/.test(p)) return 'clear'
+  if (/^(прибери|прибрати|очисти) все|^kill live$/.test(p)) return 'clearAll'
   return null
 }

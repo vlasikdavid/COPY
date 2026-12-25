@@ -13,7 +13,8 @@ import { newDeck, SlideEditor } from './editor'
 import { useLang } from './lang'
 import { SettingsDialog, shortcut, type Section } from './settings'
 import { QuickSearch } from './quick-search'
-import { ListeningPanel, useListening, type Detection } from './listening'
+import type { Detection } from '../../shared/detections'
+import { ListeningPanel, useListening } from './listening'
 import { AlertDialog, ImportDialog, OutputsDialog, SongDialog, TextDialog, ThemesDialog, TimerDialog, TranslationsDialog } from './dialogs'
 import { BibleTab, DecksTab, MediaTab, PlanTab, SongsTab, type Tab } from './library'
 import { backgroundOf, LayoutContext, LiveView, Thumb, TimerText } from './slides'
@@ -207,13 +208,14 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
   }
 
   const toOpen = (d: Detection): BibleOpen => ({
-    kind: 'bible', translation: lib.settings.translation, book: d.book, chapter: d.chapter, from: d.from, to: d.to, together: d.from !== null && d.to! > d.from
+    kind: 'bible', translation: d.translation ?? lib.settings.translation, book: d.book, chapter: d.chapter, from: d.from, to: d.to, together: d.from !== null && d.to! > d.from
   })
   const showDetection = (d: Detection): void => {
     setTab('bible')
     goLive(toOpen(d))
   }
-  const listening = useListening(lib.settings, showDetection, (c) => ({ next: () => step(1), prev: () => step(-1), black, clear })[c]())
+  const singing = !!live.key?.startsWith('song:') && !live.black && !live.blackout
+  const listening = useListening(lib.settings, showDetection, (c) => ({ next: () => step(1), prev: () => step(-1), black, clear, clearAll })[c](), singing)
   useEffect(() => {
     if (open?.kind === 'bible') listening.setContext(open.book, open.chapter, open.to ?? open.from)
   }, [open])
@@ -223,6 +225,10 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
   const idle = useMemo(() => idleBackdrop(lib), [lib.themes, lib.media, lib.settings.idleThemeId])
   /** Прибирає лише текст: на екрані лишається фон очікування або фон останнього слайда. */
   const clear = (): void => update({ key: null, slide: null, next: null, backdrop: idle ?? liveRef.current.backdrop })
+  const clearAll = (): void => {
+    clear()
+    update({ alert: null, timer: { ...liveRef.current.timer, onScreen: false } })
+  }
   // Фон очікування видно одразу після запуску і після зміни теми, якщо тексту на екрані немає.
   const idleKey = JSON.stringify(idle)
   useEffect(() => {
@@ -236,6 +242,7 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
     last: () => deck && show(deck.slides.length - 1),
     clear,
     black,
+    clearAll,
     blackout,
     search: () => setDialog({ kind: 'search' }),
     plan: () => setTab('plan'),
@@ -461,7 +468,7 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
             <button className="icon" aria-label={t('main.removeTheMessage')} onClick={() => update({ alert: null })}><X size={16} /></button>
           </div>
         )}
-        <ListeningPanel state={listening} settings={lib.settings} openSettings={() => setDialog({ kind: 'settings', section: 'speech' })} onShow={showDetection} onOpen={(d) => { setTab('bible'); setOpen(toOpen(d)) }} />
+        <ListeningPanel state={listening} singing={singing} settings={lib.settings} openSettings={() => setDialog({ kind: 'settings', section: 'speech' })} onShow={showDetection} onOpen={(d) => { setTab('bible'); setOpen(toOpen(d)) }} />
         <h2>{t('main.next')}</h2>
         <div className="thumb big next">{live.next && <Thumb slide={live.next} />}</div>
       </aside>

@@ -4,10 +4,11 @@ import { mkdir, readFile, rm, stat } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { basename, join } from 'node:path'
 import { writeSafe } from './files'
+import { QuoteIndex, topMatches } from './quotes'
 import { normalize } from '../shared/text'
-import { mapPlace } from '../shared/versification'
+import { mapPlace, type Place } from '../shared/versification'
 import { inCatalog } from '../shared/catalog'
-import type { BibleFile, BibleHit, BibleStats, QuoteHit, TranslationInfo } from '../shared/types'
+import type { BibleFile, BibleHit, BibleStats, QuoteMatch, TranslationInfo } from '../shared/types'
 
 /** Увесь переклад одним рядком: пошук підрядка в ньому в рази швидший, ніж обхід 31 тисячі віршів. */
 interface Indexed {
@@ -36,10 +37,6 @@ function* versesWith(ix: Indexed, needle: string): Generator<number> {
 }
 const describeSource = (f: BibleFile): { books: BibleFile['books']; short: string } => ({ books: f.books, short: describe(f, f.id.startsWith('own-')).short })
 
-/** Початок слова замість цілого: «полюбив» і «полюбивши» вважаємо одним. */
-const stems = (s: string): string[] =>
-  normalize(s).split(' ').filter((w) => w.length > 2).map((w) => w.slice(0, 5))
-
 export function stats(books: BibleFile['books']): BibleStats {
   const filled = books.map((b) => b.filter((c) => c.some(Boolean)))
   const count = filled.filter((b) => b.length).length
@@ -66,7 +63,7 @@ export function describe(f: BibleFile, custom: boolean): TranslationInfo {
 
 export class Bibles {
   private cache = new Map<string, Promise<BibleFile>>()
-  private quotes = new Map<string, { verses: BibleHit[]; postings: Map<string, number[]> }>()
+  private quotes = new Map<string, Promise<QuoteIndex>>()
   private index = new Map<string, Promise<Indexed>>()
 
   constructor(
@@ -158,50 +155,72 @@ export class Bibles {
     })
   }
 
-  /** Шукає вірш, найбільше схожий на почуту фразу. Рідкісні слова важать більше за часті. */
-  async quote(id: string, text: string): Promise<QuoteHit | null> {
-    const words = [...new Set(stems(text))]
-    if (words.length < 5) return null
-    let q = this.quotes.get(id)
-    if (!q) {
-      const { books, short } = describeSource(await this.get(id))
-      const verses: BibleHit[] = []
-      const postings = new Map<string, number[]>()
-      books.forEach((chapters, book) =>
-        chapters.forEach((list, c) =>
-          list.forEach((t, v) => {
-            if (!t) return
-            const n = verses.push({ translation: id, short, book, chapter: c + 1, verse: v + 1, text: t }) - 1
-            for (const s of new Set(stems(t))) {
-              const p = postings.get(s)
-              if (p) p.push(n)
-              else postings.set(s, [n])
-            }
-          })
-        )
-      )
-      q = { verses, postings }
-      this.quotes.set(id, q)
+  private quoteIndex(id: string): Promise<QuoteIndex> {
+    let p = this.quotes.get(id)
+    if (!p) {
+      p = this.get(id).then((f) => QuoteIndex.build(f.books))
+      p.catch(() => this.quotes.delete(id))
+      this.quotes.set(id, p)
     }
-    const weight = (n: number): number => Math.log(q.verses.length / n)
-    const score = new Map<number, { sum: number; hits: number }>()
-    let total = 0
-    for (const w of words) {
-      const p = q.postings.get(w)
-      // Слово, якого немає в перекладі, теж знижує певність.
-      total += p ? weight(p.length) : 6
-      for (const n of p ?? []) {
-        const s = score.get(n) ?? { sum: 0, hits: 0 }
-        s.sum += weight(p!.length)
-        s.hits++
-        score.set(n, s)
+    return p
+  }
+
+  /**
+   * Проповідник може читати з будь-якого перекладу, тому шукаємо в усіх.
+   * Те саме місце з різних перекладів повертається один раз, сусідні вірші об'єднуються.
+   */
+  async findQuotes(preferred: string, text: string, fresh?: number): Promise<QuoteMatch[]> {
+    const list = await this.list()
+    const base = (await this.get(preferred)).books
+    const places = new Map<string, { place: Place; book: number; hits: { t: TranslationInfo; at: Place; score: number }[] }>()
+    for (const info of list) {
+      const own = (await this.get(info.id)).books
+      for (const h of topMatches((await this.quoteIndex(info.id)).find(text, fresh))) {
+        const at = { chapter: h.chapter, verse: h.verse }
+        // Псалми в перекладах нумеруються по-різному: порівнюємо за нумерацією основного.
+        const place = info.id === preferred ? at : (mapPlace(own, base, h.book, at) ?? at)
+        const key = `${h.book}:${place.chapter}:${place.verse}`
+        const entry = places.get(key) ?? { place, book: h.book, hits: [] }
+        entry.hits.push({ t: info, at, score: h.score })
+        places.set(key, entry)
       }
     }
-    let best = -1
-    let top = 0
-    for (const [n, s] of score) if (s.hits >= 5 && s.sum > top) [best, top] = [n, s.sum]
-    const confidence = best < 0 ? 0 : top / total
-    return confidence >= 0.62 ? { ...q.verses[best], confidence: Math.min(0.99, confidence) } : null
+    const sorted = [...places.values()].sort((a, b) => a.book - b.book || a.place.chapter - b.place.chapter || a.place.verse - b.place.verse)
+    const runs: (typeof sorted)[] = []
+    for (const p of sorted) {
+      const last = runs[runs.length - 1]?.at(-1)
+      if (last && last.book === p.book && last.place.chapter === p.place.chapter && p.place.verse === last.place.verse + 1) runs[runs.length - 1].push(p)
+      else runs.push([p])
+    }
+    const out: QuoteMatch[] = []
+    for (const run of runs) {
+      const best = new Map<string, { t: TranslationInfo; score: number; n: number }>()
+      for (const p of run) {
+        for (const h of p.hits) {
+          const b = best.get(h.t.id)
+          best.set(h.t.id, { t: h.t, score: Math.max(b?.score ?? 0, h.score), n: (b?.n ?? 0) + 1 })
+        }
+      }
+      // Показуємо основним перекладом, якщо він теж збігся, інакше найкращим.
+      const ranked = [...best.values()].sort((a, b) => b.n - a.n || b.score - a.score)
+      const main = ranked.find((x) => x.t.id === preferred) ?? ranked[0]
+      const at = run.flatMap((p) => p.hits.filter((h) => h.t.id === main.t.id).map((h) => h.at))
+      const chapter = at[0].chapter
+      const verses = at.filter((x) => x.chapter === chapter).map((x) => x.verse)
+      const from = Math.min(...verses)
+      const to = Math.max(...verses)
+      const words = (await this.get(main.t.id)).books[run[0].book][chapter - 1].slice(from - 1, to).join(' ')
+      out.push({
+        translation: main.t.id, short: main.t.short, book: run[0].book, chapter, from, to, text: words,
+        found: [main, ...ranked.filter((x) => x !== main)].map((x) => x.t.short), score: Math.max(...ranked.map((x) => x.score))
+      })
+    }
+    return out.sort((a, b) => b.to - b.from - (a.to - a.from) || b.score - a.score)
+  }
+
+  /** Готує пошук цитат, щоб перша фраза проповіді не чекала. */
+  async warmQuotes(): Promise<void> {
+    for (const t of await this.list()) await this.quoteIndex(t.id)
   }
 
   /** Індекс будується частинами: інакше вікна завмирали б на пів секунди на кожен переклад. */

@@ -269,13 +269,14 @@ function Speech({ s, set }: { s: Settings; set: Set }) {
   }
   return (
     <>
-      <h3>{t('dialogs.whenABibleReferenceIs')}</h3>
-      <Segmented label={t('dialogs.mode')} value={s.speechMode} onChange={(speechMode) => set({ speechMode })} options={[['suggest', t('dialogs.suggest')], ['auto', t('dialogs.showAtOnce')]]} />
-      <p className="hint">{s.speechMode === 'auto' ? t('dialogs.aClearlySpokenReferenceWith') : t('dialogs.theReferenceAppearsInThe')}</p>
+      <h3>{t('det.mode')}</h3>
+      <Segmented label={t('det.mode')} value={s.speechMode} onChange={(speechMode) => set({ speechMode })} options={[['off', t('det.modeOff')], ['suggest', t('det.modeSuggest')], ['auto', t('det.modeAuto')]]} />
+      <p className="hint">{t(({ off: 'det.modeOffHint', suggest: 'det.modeSuggestHint', auto: 'det.modeAutoHint' } as const)[s.speechMode])}</p>
       {s.speechMode === 'auto' && (
         <Field label={t('set.confidence', { p0: Math.round(s.speechConfidence * 100) })}><input type="range" min={0.8} max={0.97} step={0.01} value={s.speechConfidence} onChange={(e) => set({ speechConfidence: Number(e.target.value) })} /></Field>
       )}
-      <Check label={t('dialogs.recogniseVersesByQuoteWithout')} checked={s.speechQuotes} onChange={(speechQuotes) => set({ speechQuotes })} />
+      <Check label={t('det.quotes')} disabled={s.speechMode === 'off'} checked={s.quoteSuggest} onChange={(quoteSuggest) => set({ quoteSuggest })} />
+      <Check label={t('det.hold')} disabled={s.speechMode === 'off'} checked={s.holdDuringSong} onChange={(holdDuringSong) => set({ holdDuringSong })} />
       <Check label={t('set.voice')} checked={s.voiceCommands} onChange={(voiceCommands) => set({ voiceCommands })} />
       <p className="hint">{t('set.voiceHint')}</p>
       <h3>{t('dialogs.sound')}</h3>

@@ -7,6 +7,7 @@ export const ACTIONS = [
   { id: 'first', group: 'show', label: 'keys.first', keys: ['Home'] },
   { id: 'last', group: 'show', label: 'keys.last', keys: ['End'] },
   { id: 'clear', group: 'show', label: 'keys.clear', keys: ['KeyC', 'F2'] },
+  { id: 'clearAll', group: 'show', label: 'keys.clearAll', keys: ['F1'] },
   { id: 'black', group: 'show', label: 'keys.black', keys: ['KeyB'] },
   { id: 'blackout', group: 'show', label: 'keys.blackout', keys: ['Mod+Shift+KeyB'] },
   { id: 'search', group: 'open', label: 'keys.search', keys: ['Mod+KeyK'] },

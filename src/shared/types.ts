@@ -176,10 +176,12 @@ export interface Settings {
   /** Скільки знаків Біблії вміщати на слайд */
   maxChars: number
   /** Слухання проповіді */
-  speechMode: 'suggest' | 'auto'
+  speechMode: 'off' | 'suggest' | 'auto'
   speechDevice: string
   speechNoise: boolean
-  speechQuotes: boolean
+  quoteSuggest: boolean
+  /** Не пропонувати вірші, доки на екрані пісня */
+  holdDuringSong: boolean
   /** Титри для OBS на http://localhost:порт */
   obs: boolean
   obsPort: number
@@ -358,8 +360,18 @@ export interface BibleHit {
   text: string
 }
 
-export interface QuoteHit extends BibleHit {
-  confidence: number
+/** Вірш або кілька віршів поспіль, схожі на почуту цитату */
+export interface QuoteMatch {
+  translation: string
+  short: string
+  book: number
+  chapter: number
+  from: number
+  to: number
+  text: string
+  /** Усі переклади, де знайдено це місце, від найкращого збігу */
+  found: string[]
+  score: number
 }
 
 export interface SpeechEvent {
@@ -387,8 +399,8 @@ export interface SvitloApi {
   searchBible(translation: string, query: string): Promise<BibleHit[]>
   /** Ті самі вірші в іншому перекладі, узгоджені за нумерацією */
   parallel(translation: string, second: string, book: number, chapter: number): Promise<{ text: string; chapter: number; verse: number }[]>
-  /** Вірш, який цитують, не називаючи місця */
-  findQuote(translation: string, text: string): Promise<QuoteHit | null>
+  /** Вірші, які цитують, не називаючи місця. Шукає в усіх перекладах; fresh: скільки слів у кінці text нові */
+  findQuotes(translation: string, text: string, fresh: number): Promise<QuoteMatch[]>
   hasSpeechKey(): Promise<boolean>
   /** Порожній рядок видаляє ключ */
   setSpeechKey(key: string): Promise<{ stored: boolean }>

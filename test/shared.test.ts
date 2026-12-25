@@ -72,12 +72,6 @@ describe('тексти Біблії', () => {
     expect((await bibles.search('kjv', 'god so loved the world'))[0]).toMatchObject({ book: 42, chapter: 3, verse: 16 })
     expect((await bibles.search('kp', 'світло темряві')).length).toBeGreaterThan(0)
   })
-  it('знаходить вірш за цитатою', async () => {
-    const q = (t: string): Promise<unknown> => bibles.quote('kjv', t)
-    expect(await q('for god so loved the world that he gave his only son')).toMatchObject({ book: 42, chapter: 3, verse: 16 })
-    expect(await q('good morning everyone and welcome to our service today please sit down')).toBeNull()
-    expect(await q('короткі слова')).toBeNull()
-  })
   it('узгоджує два переклади', async () => {
     const p = await bibles.parallel('kjv', 'kp', 42, 3)
     expect(p[15]).toMatchObject({ chapter: 3, verse: 16 })

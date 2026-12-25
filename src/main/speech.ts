@@ -1,18 +1,24 @@
 import { t } from '../shared/i18n'
+import terms from '../../docs/keyterms.txt?raw'
 import type { SpeechEvent } from '../shared/types'
 
 const HOST = 'api.deepgram.com'
-/** Підказки сервісу: назви книг і службові слова, які інакше плутаються зі схожими. */
-const KEYTERMS = [
-  'Буття', 'Второзаконня', 'Самуїлова', 'Хронік', 'Неемії', 'Естер', 'Йова', 'Псалом', 'Приповістей', 'Екклезіяста', 'Ісаї', 'Єремії',
-  'Єзекіїля', 'Даниїла', 'Осії', 'Михея', 'Авакума', 'Софонії', 'Огія', 'Захарії', 'Малахії', 'Матвія', 'Марка', 'Луки', 'Івана',
-  'Римлян', 'Коринтян', 'Галатів', 'Ефесян', 'Филип’ян', 'Колосян', 'Солунян', 'Тимофія', 'Филимона', 'Євреїв', 'Об’явлення', 'розділ', 'вірш'
-]
-const VARIANTS = [
-  { model: 'nova-3', hints: true },
-  { model: 'nova-3', hints: false },
-  { model: 'nova-2', hints: false }
-]
+const MAX_KEYTERMS = 100
+/** Терміни з docs/keyterms.txt; коментарі та порожні рядки пропускаються. */
+export const KEYTERMS = [...new Set(terms.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith('#')))].slice(0, MAX_KEYTERMS)
+/** Deepgram обмежує ще й загальну довжину підказок. Якщо повний список не прийнято, пробуємо коротший. */
+const ATTEMPTS = [KEYTERMS, KEYTERMS.slice(0, MAX_KEYTERMS / 2), []]
+
+export function speechQuery(keyterms: string[]): URLSearchParams {
+  const query = new URLSearchParams({
+    model: 'nova-3', language: 'uk', encoding: 'linear16', sample_rate: '16000', channels: '1',
+    interim_results: 'true', punctuate: 'true', endpointing: 'false'
+  })
+  // Саме keyterm: старіший keywords модель Nova-3 не підтримує.
+  for (const k of keyterms) query.append('keyterm', k)
+  return query
+}
+
 const RETRY = [1000, 2000, 4000, 8000, 15000]
 /** 5 секунд звуку, доки з'єднання відновлюється */
 const MAX_BUFFER = 5 * 16000 * 2
@@ -49,7 +55,7 @@ export class Speech {
         return this.fail(t('speech.noConnectionToDeepgramCheck'))
       }
     }
-    for (const v of VARIANTS) {
+    for (const v of ATTEMPTS) {
       const ok = await this.connect(run, key, v)
       if (run !== this.run || ok) return ok && run === this.run
     }
@@ -83,12 +89,8 @@ export class Speech {
     return false
   }
 
-  private connect(run: number, key: string, variant: (typeof VARIANTS)[number]): Promise<boolean> {
-    const query = new URLSearchParams({
-      model: variant.model, language: 'uk', encoding: 'linear16', sample_rate: '16000', channels: '1',
-      interim_results: 'true', punctuate: 'true', endpointing: '300'
-    })
-    if (variant.hints) for (const k of KEYTERMS) query.append('keyterm', k)
+  private connect(run: number, key: string, keyterms: string[]): Promise<boolean> {
+    const query = speechQuery(keyterms)
     // Заголовки в другому аргументі: розширення Node; ключ не потрапляє в адресу.
     const Socket = WebSocket as unknown as new (url: string, o: { headers: Record<string, string> }) => WebSocket
     const ws = new Socket(`${this.testUrl || `wss://${HOST}/v1/listen`}?${query}`, { headers: { Authorization: `Token ${key}` } })
@@ -117,17 +119,17 @@ export class Speech {
       ws.onclose = () => {
         clearTimeout(timeout)
         resolve(opened)
-        if (opened && run === this.run) void this.reconnect(run, key, variant)
+        if (opened && run === this.run) void this.reconnect(run, key, keyterms)
       }
     })
   }
 
   /** Зв'язок зник посеред служіння: пробуємо далі, доки оператор не вимкне. */
-  private async reconnect(run: number, key: string, variant: (typeof VARIANTS)[number]): Promise<void> {
+  private async reconnect(run: number, key: string, keyterms: string[]): Promise<void> {
     for (let i = 0; run === this.run; i++) {
       this.emit({ status: 'reconnecting', message: t('speech.theConnectionDroppedReconnecting') })
       await new Promise((r) => setTimeout(r, RETRY[Math.min(i, RETRY.length - 1)]))
-      if (run !== this.run || (await this.connect(run, key, variant))) return
+      if (run !== this.run || (await this.connect(run, key, keyterms))) return
     }
   }
 }
