@@ -340,3 +340,6 @@ progress { width: 240px; accent-color: var(--accent); vertical-align: middle; }
 .from-media { width: 150px !important; }
 .controls .black-btn { grid-column: 1 / -1; height: 40px; }
 .grid.lines .slide-label em { display: none; }
+.deck-head { flex-wrap: wrap; }
+.deck-head > div:first-child { flex: 1 1 180px; }
+.deck-head > .segmented { flex: none; align-self: center; }
