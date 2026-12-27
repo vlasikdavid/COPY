@@ -32,19 +32,34 @@ export interface SongSection {
   text: string
 }
 
+/**
+ * Мітка без тексту повторює слайди з такою самою міткою: приспів не треба писати двічі.
+ * Якщо після неї йде блок без мітки, мітка належить йому.
+ */
 export function parseSong(text: string): SongSection[] {
   const out: SongSection[] = []
   let label = ''
-  for (const block of text.replace(/\r\n?/g, '\n').split(/\n[ \t]*\n+/)) {
-    const lines = block.split('\n').map((l) => l.trim()).filter(Boolean)
-    if (!lines.length) continue
-    const m = /^\[(.+)\]$/.exec(lines[0])
-    if (m) {
-      label = m[1].trim()
+  /** Слайди кожної мітки, як їх уперше записано */
+  const written = new Map<string, SongSection[]>()
+  const blocks = text
+    .replace(/\r\n?/g, '\n')
+    .split(/\n[ \t]*\n+/)
+    .map((block) => block.split('\n').map((l) => l.trim()).filter(Boolean))
+    .filter((lines) => lines.length)
+    .map((lines) => ({ mark: /^\[(.+)\]$/.exec(lines[0])?.[1].trim(), lines }))
+  for (const [i, { mark, lines }] of blocks.entries()) {
+    if (mark !== undefined) {
+      label = mark
       lines.shift()
-      if (!lines.length) continue
+      if (!lines.length) {
+        const next = blocks[i + 1]
+        if (!next || next.mark !== undefined) out.push(...(written.get(mark) ?? []))
+        continue
+      }
     }
-    out.push({ label, text: lines.join('\n') })
+    const section = { label, text: lines.join('\n') }
+    out.push(section)
+    if (label) written.set(label, [...(written.get(label) ?? []), section])
     // Блок без власної мітки після позначеного продовжує той самий куплет.
   }
   return out

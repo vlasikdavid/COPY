@@ -82,6 +82,10 @@ function useFit(box: RefObject<HTMLDivElement | null>, content: RefObject<HTMLDi
   }, deps)
 }
 
+const FONTS: Record<string, string> = { sans: "'Golos Text Variable', sans-serif", serif: "'Literata Variable', serif" }
+/** Шрифту з іншого комп'ютера тут може не бути: тоді діє вбудований. */
+const fontFamily = (font: string): string => FONTS[font] ?? `"${font.replace(/["\\]/g, '')}", ${FONTS.sans}`
+
 type TextSlide = Extract<Slide, { type: 'text' }>
 
 export function TextView({ text, footer, theme, second }: Omit<TextSlide, 'type'>) {
@@ -92,12 +96,12 @@ export function TextView({ text, footer, theme, second }: Omit<TextSlide, 'type'
   useFit(box, content, fill ? null : theme.size, layout.maxSize, text.includes('\n'), [text, footer, theme, fill, second?.text, second?.footer, second?.layout, layout.margin, layout.maxSize, layout.lineHeight])
   const block = (t: string, f: string, extra = ''): ReactNode => (
     <div className={`block ${extra}`}>
-      <div dir="auto" className="words" style={{ fontWeight: theme.bold ? 700 : 450, textTransform: theme.uppercase ? 'uppercase' : 'none' }}>{t}</div>
+      <div dir="auto" className="words" style={{ fontWeight: theme.weight ?? (theme.bold ? 700 : 450), textTransform: theme.uppercase ? 'uppercase' : 'none' }}>{t}</div>
       {f && <div className="footer">{f}</div>}
     </div>
   )
   return (
-    <div ref={box} className={`slide-text ${fill ? 'fill' : ''} ${theme.position} font-${theme.font}`} style={{ color: theme.textColor, textAlign: theme.align, inset: `${layout.margin * 1.15}cqh ${layout.margin}cqw`, ['--line' as string]: layout.lineHeight }}>
+    <div ref={box} className={`slide-text ${fill ? 'fill' : ''} ${theme.position}`} style={{ color: theme.textColor, fontFamily: fontFamily(theme.font), textShadow: theme.shadow ? `0 0.03em ${0.04 + theme.shadow * 0.22}em ${theme.shadowColor ?? '#000000'}, 0 0 ${theme.shadow * 0.08}em ${theme.shadowColor ?? '#000000'}` : undefined, textAlign: theme.align, inset: `${layout.margin * 1.15}cqh ${layout.margin}cqw`, ['--line' as string]: layout.lineHeight }}>
       <div ref={content} className={`content ${second ? second.layout : ''}`}>
         {block(text, footer)}
         {second && block(second.text, second.footer, 'second')}
@@ -235,7 +239,7 @@ export function LiveView({ live, sound }: { live: LiveState; sound: boolean }) {
         </div>
       )}
       {live.timer.onScreen && (
-        <div className={`screen-timer ${slide ? 'small' : 'big'}`}>
+        <div className={`screen-timer ${slide ? 'small' : 'big'}`} style={slide ? undefined : { color: live.timer.color }}>
           <TimerText timer={live.timer} />
         </div>
       )}

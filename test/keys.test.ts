@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ACTIONS, actionFor, assign, bindings, comboOf, formatCombo, isReserved, isTyping, resetAction, unassign } from '../src/shared/keys'
+import { ACTIONS, actionFor, assign, comboOf, formatCombo, isReserved, isTyping, keysOf, parseKeyFile, resetAction, unassign } from '../src/shared/keys'
 
 const press = (code: string, m: Partial<Record<'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey', boolean>> = {}) => comboOf({ code, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...m })
 
@@ -19,11 +19,11 @@ describe('гарячі клавіші', () => {
     const { map, taken } = assign({}, 'clear', 'KeyB')
     expect(taken).toBe('black')
     expect(actionFor(map, 'KeyB')).toBe('clear')
-    expect(bindings(map).black).toEqual([])
-    expect(bindings(map).clear).toEqual(['KeyC', 'F2', 'KeyB'])
+    expect(keysOf(map, 'black')).toEqual([])
+    expect(keysOf(map, 'clear')).toEqual(['KeyC', 'F2', 'KeyB'])
     const back = resetAction(map, 'black')
     expect(actionFor(back, 'KeyB')).toBe('black')
-    expect(bindings(back).clear).toEqual(['KeyC', 'F2'])
+    expect(keysOf(back, 'clear')).toEqual(['KeyC', 'F2'])
     expect(actionFor(unassign({}, 'black', 'KeyB'), 'KeyB')).toBeNull()
   })
   it('системні поєднання зайняті, а літери не діють у полях вводу', () => {
@@ -34,5 +34,17 @@ describe('гарячі клавіші', () => {
     expect(formatCombo('Mod+Shift+KeyB', true, 'Пробіл')).toBe('⌘ ⇧ B')
     expect(formatCombo('Mod+Shift+KeyB', false, 'Пробіл')).toBe('Ctrl + Shift + B')
     expect(formatCombo('Space', false, 'Пробіл')).toBe('Пробіл')
+  })
+  it('клавіша для теми, куплета чи медіа забирається і повертається', () => {
+    const { map, taken } = assign({}, 'theme:river', 'KeyB')
+    expect(taken).toBe('black')
+    expect(actionFor(map, 'KeyB')).toBe('theme:river')
+    expect(actionFor(assign(map, 'part:chorus', 'KeyB').map, 'KeyB')).toBe('part:chorus')
+  })
+  it('файл клавіш: чужий відхиляється, зайве й повтори пропускаються', () => {
+    expect(parseKeyFile({ a: 1 })).toBeNull()
+    const map = parseKeyFile({ svitloKeys: { black: ['KeyC', 'Escape', 'KeyC'], 'theme:river': ['F9', 'KeyC'], nope: ['KeyX'], constructor: ['KeyY'] } })!
+    expect(map).toEqual({ black: ['KeyC'], 'theme:river': ['F9'], clear: ['F2'] })
+    expect(actionFor(map, 'KeyC')).toBe('black')
   })
 })

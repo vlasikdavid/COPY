@@ -2,8 +2,13 @@ import type { Key } from './i18n'
 
 /** Дії, яким можна призначити клавіші. Порядок такий самий, як у налаштуваннях. */
 export const ACTIONS = [
+  { id: 'show', group: 'show', label: 'keys.showSelected', keys: ['F5'] },
   { id: 'next', group: 'show', label: 'keys.next', keys: ['ArrowRight', 'Space', 'PageDown'] },
   { id: 'prev', group: 'show', label: 'keys.prev', keys: ['ArrowLeft', 'PageUp'] },
+  { id: 'selectNext', group: 'show', label: 'keys.selectNext', keys: ['ArrowDown'] },
+  { id: 'selectPrev', group: 'show', label: 'keys.selectPrev', keys: ['ArrowUp'] },
+  { id: 'planNext', group: 'show', label: 'keys.planNext', keys: ['Shift+ArrowRight'] },
+  { id: 'planPrev', group: 'show', label: 'keys.planPrev', keys: ['Shift+ArrowLeft'] },
   { id: 'first', group: 'show', label: 'keys.first', keys: ['Home'] },
   { id: 'last', group: 'show', label: 'keys.last', keys: ['End'] },
   { id: 'clear', group: 'show', label: 'keys.clear', keys: ['KeyC', 'F2'] },
@@ -16,9 +21,14 @@ export const ACTIONS = [
   { id: 'bible', group: 'open', label: 'main.bible', keys: ['Mod+Digit3'] },
   { id: 'decks', group: 'open', label: 'main.slides', keys: ['Mod+Digit4'] },
   { id: 'media', group: 'open', label: 'main.media', keys: ['Mod+Digit5'] },
+  { id: 'themes', group: 'open', label: 'main.themes', keys: ['Mod+Digit6'] },
+  { id: 'timer', group: 'open', label: 'main.timer', keys: ['Mod+Digit7'] },
+  { id: 'outputs', group: 'open', label: 'main.screens', keys: ['Mod+Digit8'] },
+  { id: 'lines', group: 'open', label: 'keys.lines', keys: ['KeyV'] },
   { id: 'addToPlan', group: 'open', label: 'main.addToPlan', keys: ['KeyP'] },
   { id: 'settings', group: 'open', label: 'main.settings', keys: ['Mod+Comma'] },
   { id: 'listen', group: 'live', label: 'keys.listen', keys: ['KeyL'] },
+  { id: 'record', group: 'live', label: 'keys.record', keys: ['Shift+KeyR'] },
   { id: 'showHeard', group: 'live', label: 'keys.showHeard', keys: ['KeyH'] },
   { id: 'timerToggle', group: 'live', label: 'keys.timerToggle', keys: ['KeyT'] },
   { id: 'timerShow', group: 'live', label: 'keys.timerShow', keys: ['Shift+KeyT'] },
@@ -27,13 +37,37 @@ export const ACTIONS = [
 ] as const satisfies readonly { id: string; group: 'show' | 'open' | 'live'; label: Key; keys: readonly string[] }[]
 
 export type ActionId = (typeof ACTIONS)[number]['id']
-export type KeyMap = Partial<Record<ActionId, string[]>>
+/**
+ * Дії оператора і власні цілі: «theme:id», «song:id», «plan:id», «deck:id», «media:id», «alert:текст»,
+ * «timer:хвилини», «part:chorus», «part:2». Власні цілі живуть лише тут, без типових клавіш.
+ */
+export type KeyMap = Record<string, string[] | undefined>
+export const TARGETS = ['theme', 'part', 'plan', 'song', 'deck', 'media', 'timer', 'alert'] as const
+export type TargetKind = (typeof TARGETS)[number]
 
-export const bindings = (custom: KeyMap): Record<ActionId, readonly string[]> =>
-  Object.fromEntries(ACTIONS.map((a) => [a.id, custom[a.id] ?? a.keys])) as unknown as Record<ActionId, readonly string[]>
+const defaults = (id: string): readonly string[] => ACTIONS.find((a) => a.id === id)?.keys ?? []
+const ids = (custom: KeyMap): string[] => [...ACTIONS.map((a) => a.id), ...customTargets(custom)]
+export const isTarget = (id: string): boolean => TARGETS.some((k) => id.startsWith(`${k}:`))
+export const customTargets = (custom: KeyMap): string[] => Object.keys(custom).filter(isTarget)
+export const keysOf = (custom: KeyMap, id: string): readonly string[] => custom[id] ?? defaults(id)
 
-export const actionFor = (custom: KeyMap, combo: string): ActionId | null =>
-  ACTIONS.find((a) => (custom[a.id] ?? (a.keys as readonly string[])).includes(combo))?.id ?? null
+export const actionFor = (custom: KeyMap, combo: string): string | null => ids(custom).find((id) => keysOf(custom, id).includes(combo)) ?? null
+
+/** Перевіряє файл із клавішами: невідомі дії та неможливі поєднання пропускаються. null: це не файл клавіш. */
+export function parseKeyFile(raw: unknown): KeyMap | null {
+  const keys = (raw as { svitloKeys?: unknown })?.svitloKeys
+  if (!keys || typeof keys !== 'object' || Array.isArray(keys)) return null
+  const known = new Set<string>(ACTIONS.map((a) => a.id))
+  const used = new Set<string>()
+  const out: KeyMap = {}
+  for (const [id, list] of Object.entries(keys)) {
+    if ((!known.has(id) && !isTarget(id)) || !Array.isArray(list)) continue
+    out[id] = list.filter((c): c is string => typeof c === 'string' && /^(?:(?:Mod|Alt|Shift)\+)*[A-Za-z0-9]+$/.test(c) && !isReserved(c) && !used.has(c) && !!used.add(c))
+  }
+  // Типова клавіша дії, якої у файлі немає, могла дістатися іншій дії.
+  for (const id of known) if (!out[id] && defaults(id).some((c) => used.has(c))) out[id] = defaults(id).filter((c) => !used.has(c))
+  return out
+}
 
 interface KeyLike {
   code: string
@@ -57,24 +91,22 @@ export const isReserved = (combo: string): boolean =>
   /(^|\+)(Tab|Enter|NumpadEnter|Escape)$/.test(combo) || /^Mod\+Key[ACVXZQWR]$/.test(combo) || /^Alt\+Arrow(Up|Down)$/.test(combo) || combo === 'Alt+F4'
 
 /** Призначає поєднання дії та забирає його в іншої. Повертає нову карту і дію, яка його втратила. */
-export function assign(custom: KeyMap, id: ActionId, combo: string): { map: KeyMap; taken: ActionId | null } {
+export function assign(custom: KeyMap, id: string, combo: string): { map: KeyMap; taken: string | null } {
   const owner = actionFor(custom, combo)
   if (owner === id) return { map: custom, taken: null }
-  const all = bindings(custom)
-  const map: KeyMap = { ...custom, [id]: [...all[id], combo] }
-  if (owner) map[owner] = all[owner].filter((k) => k !== combo)
+  const map: KeyMap = { ...custom, [id]: [...keysOf(custom, id), combo] }
+  if (owner) map[owner] = keysOf(custom, owner).filter((k) => k !== combo)
   return { map, taken: owner }
 }
 
-export function unassign(custom: KeyMap, id: ActionId, combo: string): KeyMap {
-  return { ...custom, [id]: bindings(custom)[id].filter((k) => k !== combo) }
+export function unassign(custom: KeyMap, id: string, combo: string): KeyMap {
+  return { ...custom, [id]: keysOf(custom, id).filter((k) => k !== combo) }
 }
 
 /** Повертає типові клавіші однієї дії, забираючи їх в інших. */
 export function resetAction(custom: KeyMap, id: ActionId): KeyMap {
-  const defaults = ACTIONS.find((a) => a.id === id)!.keys as readonly string[]
   let map: KeyMap = { ...custom, [id]: [] }
-  for (const k of defaults) map = assign(map, id, k).map
+  for (const k of defaults(id)) map = assign(map, id, k).map
   return map
 }
 

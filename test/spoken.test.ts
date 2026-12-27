@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { formatRef } from '../src/shared/bible'
-import { numerals, ReferenceListener } from '../src/shared/spoken'
+import { namedTranslation, numerals, ReferenceListener } from '../src/shared/spoken'
 
 const hear = (...phrases: string[]): string[] => {
   const l = new ReferenceListener()
@@ -79,5 +79,33 @@ describe('місця з Біблії в мовленні', () => {
     const l = new ReferenceListener()
     l.setContext(42, 3, 16)
     expect(l.push('дивимось наступний вірш')[0]).toMatchObject({ book: 42, chapter: 3, from: 17 })
+  })
+})
+
+describe('лише книга і назва перекладу', () => {
+  it('назва книги після «Євангеліє», «послання», «відкриймо»', () => {
+    const l = new ReferenceListener()
+    expect(l.push('Відкриймо Євангеліє від Івана')).toMatchObject([{ book: 42, chapter: 1, from: null, bookOnly: true }])
+    expect(l.place()).toEqual({ book: 42, chapter: null })
+    expect(l.push('третій розділ')).toMatchObject([{ book: 42, chapter: 3, from: null }])
+    expect(l.place()).toEqual({ book: 42, chapter: 3 })
+    expect(new ReferenceListener().push('послання до Римлян')).toMatchObject([{ book: 44, bookOnly: true }])
+    for (const t of ['брат Іван приїхав з Києва', 'послання від пастора Марка', 'сестра Рут співає']) expect(new ReferenceListener().push(t), t).toEqual([])
+    // Розділ ще не назвали: «шістнадцятий вірш» нікуди не веде
+    const fresh = new ReferenceListener()
+    expect(fresh.push('книга Буття')).toHaveLength(1)
+    expect(fresh.push('шістнадцятий вірш')).toEqual([])
+  })
+  it('уточнення не залишає bookOnly', () => {
+    const l = new ReferenceListener()
+    l.push('Відкриймо Євангеліє від Івана')
+    for (const h of l.push('третій розділ шістнадцятий вірш')) expect(h.bookOnly).toBeFalsy()
+  })
+  it('переклад, який назвали', () => {
+    const list = [{ id: 'a', key: 'ohienko' }, { id: 'b', key: 'turkoniak' }, { id: 'c', key: 'kulish' }]
+    expect(namedTranslation('а у Огієнка написано так', list)).toBe('a')
+    expect(namedTranslation('в Турконяка Івана 3:16', list)).toBe('b')
+    expect(namedTranslation('у перекладі Хоменка', list)).toBeNull()
+    expect(namedTranslation('Івана 3:16', list)).toBeNull()
   })
 })

@@ -1,24 +1,29 @@
 import { getLang, t } from '../../shared/i18n'
-import { Copy, Monitor, Plus, Trash2 } from 'lucide-react'
+import { Copy, FolderInput, ImagePlus, Monitor, Plus, SplitSquareVertical, Trash2 } from 'lucide-react'
 import { useState } from 'react'
+import { EXPECTED } from '../../shared/catalog'
+import { looksLikeSong, structureSong } from '../../shared/songtext'
 import { parseSong } from '../../shared/text'
 import { pauseTimer, resetTimer, startTimer } from '../../shared/timer'
-import type { Alert, Background, BibleStats, ImportResult, ImportScan, Library, License, LiveState, OutputRole, OutputsState, PlanItem, Song, Theme, Timer, TranslationInfo } from '../../shared/types'
+import type { Alert, Background, BibleStats, ImportResult, ImportScan, Library, License, LiveState, MediaItem, OutputRole, OutputsState, PlanItem, Song, Theme, Timer, TranslationInfo } from '../../shared/types'
 import { resolveTheme, themeName } from './deck'
 import { AlertView, Thumb, TimerText } from './slides'
+import { TextStyle } from './textstyle'
 import { Check, Empty, Field, Modal, Segmented } from './ui'
 
 type Save = (patch: Partial<Library>) => void
 type Update = (patch: Partial<LiveState>) => void
 
-export function SongDialog({ song, lib, onSave, onDelete, onClose }: {
+export function SongDialog({ song, start, lib, onSave, onDelete, onClose }: {
   song: Song | null
+  /** Початковий вміст нової пісні, наприклад із презентації */
+  start?: Pick<Song, 'title' | 'text'>
   lib: Library
   onSave: (s: Song) => void
   onDelete: (s: Song) => void
   onClose: () => void
 }) {
-  const [draft, setDraft] = useState<Song>(song ?? { id: crypto.randomUUID(), title: '', author: '', text: '', themeId: null })
+  const [draft, setDraft] = useState<Song>(song ?? { id: crypto.randomUUID(), title: '', author: '', text: '', themeId: null, ...start })
   const set = (p: Partial<Song>): void => setDraft((d) => ({ ...d, ...p }))
   const ready = draft.title.trim() !== '' && parseSong(draft.text).length > 0
   const dirty = JSON.stringify(draft) !== JSON.stringify(song) && (!!song || !!draft.title || !!draft.text)
@@ -48,8 +53,18 @@ export function SongDialog({ song, lib, onSave, onDelete, onClose }: {
         </Field>
       </div>
       <Field label={t('library.text')}>
-        <textarea rows={16} value={draft.text} placeholder={t('dialogs.verse1FirstLineSecond')} onChange={(e) => set({ text: e.target.value })} />
+        <textarea rows={16} value={draft.text} placeholder={t('dialogs.verse1FirstLineSecond')} onChange={(e) => set({ text: e.target.value })}
+          onPaste={(e) => {
+            // Цілу пісню, вставлену в порожнє поле, розбиваємо одразу. Вставку посеред тексту не чіпаємо.
+            const el = e.currentTarget
+            const raw = e.clipboardData.getData('text/plain')
+            if (el.value.slice(0, el.selectionStart).trim() || el.value.slice(el.selectionEnd).trim() || !looksLikeSong(raw)) return
+            e.preventDefault()
+            set({ text: structureSong(raw) })
+          }}
+        />
       </Field>
+      <div className="tools"><button disabled={!draft.text.trim()} onClick={() => set({ text: structureSong(draft.text) })}><SplitSquareVertical size={16} />{t('song.split')}</button><span className="hint">{t('song.splitHint')}</span></div>
       <p className="hint">{t('dialogs.anEmptyLineStartsA', { p0: parseSong(draft.text).length })}</p>
     </Modal>
   )
@@ -88,7 +103,7 @@ export function TextDialog({ item, onSave, onClose }: {
 
 const sample = (): string => t('dialogs.amazingGraceHowSweetThe')
 
-export function ThemesDialog({ lib, save, onClose }: { lib: Library; save: Save; onClose: () => void }) {
+export function ThemesDialog({ lib, save, addImages, onClose }: { lib: Library; save: Save; addImages: () => Promise<MediaItem[]>; onClose: () => void }) {
   const [id, setId] = useState(lib.settings.songThemeId)
   const theme = lib.themes.find((t) => t.id === id) ?? lib.themes[0]
   const set = (p: Partial<Theme>): void => save({ themes: lib.themes.map((t) => (t.id === theme.id ? { ...t, ...p } : t)) })
@@ -125,11 +140,8 @@ export function ThemesDialog({ lib, save, onClose }: { lib: Library; save: Save;
           <div className="thumb big"><Thumb slide={{ type: 'text', text: sample(), footer: '', theme: resolveTheme(theme, lib.media) }} /></div>
           <div className="columns">
             <Field label={t('dialogs.title')}><input value={themeName(theme)} onChange={(e) => set({ name: e.target.value })} /></Field>
-            <Check label={t('dialogs.textFillsTheSlide')} checked={theme.fill ?? true} onChange={(fill) => set({ fill })} />
           </div>
-          {!(theme.fill ?? true) && (
-            <Field label={t('dialogs.textSize', { p0: theme.size })}><input type="range" min={4} max={24} step={0.5} value={theme.size} onChange={(e) => set({ size: Number(e.target.value) })} /></Field>
-          )}
+          <TextStyle theme={theme} set={set} />
           <div className="columns">
             <Segmented label={t('dialogs.background')} value={bg.kind} onChange={setKind} options={[['color', t('dialogs.colour')], ['gradient', t('dialogs.gradient')], ['media', t('dialogs.file')]]} />
             {bg.kind === 'color' && <input type="color" aria-label={t('dialogs.backgroundColour')} value={bg.color} onChange={(e) => set({ background: { ...bg, color: e.target.value } })} />}
@@ -144,21 +156,14 @@ export function ThemesDialog({ lib, save, onClose }: { lib: Library; save: Save;
                 {lib.media.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
               </select>
             )}
+            <button onClick={() => void addImages().then((items) => items[0] && set({ background: { kind: 'media', mediaId: items[0].id }, dim: theme.dim || 0.3 }))}><ImagePlus size={16} />{t('image.add')}</button>
           </div>
-          {lib.media.length === 0 && <p className="hint">{t('dialogs.toUseAnImageOr')}</p>}
           <Field label={t('dialogs.darkenBackground', { p0: Math.round(theme.dim * 100) })}><input type="range" min={0} max={0.9} step={0.05} value={theme.dim} onChange={(e) => set({ dim: Number(e.target.value) })} /></Field>
-          <div className="columns">
-            <Segmented label={t('dialogs.font')} value={theme.font} onChange={(font) => set({ font })} options={[['sans', t('dialogs.sansSerif')], ['serif', t('dialogs.serif')]]} />
-            <Field label={t('dialogs.textColour')}><input type="color" value={theme.textColor} onChange={(e) => set({ textColor: e.target.value })} /></Field>
-          </div>
           <div className="columns">
             <Segmented label={t('dialogs.alignment')} value={theme.align} onChange={(align) => set({ align })} options={[['left', t('dialogs.left')], ['center', t('dialogs.centre')]]} />
             <Segmented label={t('dialogs.position')} value={theme.position} onChange={(position) => set({ position })} options={[['top', t('dialogs.top')], ['center', t('dialogs.middle')], ['bottom', t('dialogs.bottom')]]} />
           </div>
-          <div className="columns">
-            <Check label={t('dialogs.bold')} checked={theme.bold} onChange={(bold) => set({ bold })} />
-            <Check label={t('dialogs.capitalLetters')} checked={theme.uppercase} onChange={(uppercase) => set({ uppercase })} />
-          </div>
+          <Check label={t('dialogs.capitalLetters')} checked={theme.uppercase} onChange={(uppercase) => set({ uppercase })} />
           <div className="tools">
             <button disabled={theme.id === lib.settings.songThemeId} onClick={() => save({ settings: { ...lib.settings, songThemeId: theme.id } })}>{theme.id === lib.settings.songThemeId ? t('dialogs.defaultForSongs') : t('dialogs.useForSongs')}</button>
             <button disabled={theme.id === lib.settings.bibleThemeId} onClick={() => save({ settings: { ...lib.settings, bibleThemeId: theme.id } })}>{theme.id === lib.settings.bibleThemeId ? t('dialogs.defaultForBible') : t('dialogs.useForBible')}</button>
@@ -346,7 +351,7 @@ const LicenseBadge = ({ license }: { license: License }) => <span className={`ba
 const size = (b: BibleStats): string => t('dialogs.booksChaptersVerses', { p0: b.books, p1: b.chapters, p2: b.verses })
 
 /** Спершу показує знайдене, записує лише після підтвердження. Наперед вибрано українське. */
-export function ImportDialog({ scan, commit, onClose }: { scan: ImportScan; commit: (ids: string[]) => Promise<ImportResult>; onClose: () => void }) {
+export function ImportDialog({ scan, commit, translations, onClose }: { scan: ImportScan; translations: TranslationInfo[]; commit: (ids: string[]) => Promise<ImportResult>; onClose: () => void }) {
   const [chosen, setChosen] = useState(() => new Set([...scan.books, ...scan.bibles].filter((x) => x.wanted).map((x) => x.id)))
   const [state, setState] = useState<'choose' | 'busy' | ImportResult>('choose')
   const [error, setError] = useState('')
@@ -391,6 +396,7 @@ export function ImportDialog({ scan, commit, onClose }: { scan: ImportScan; comm
         <>
           {scan.books.length > 0 && <p>{t('dialogs.songsAddedAlreadyInThe', { p0: done.added, p1: done.duplicates })}</p>}
           {done.translations.length > 0 && <div><h3>{t('dialogs.translationsAdded')}</h3><ul>{done.translations.map((t) => <li key={t.id}>{t.name}: {size(t)}</li>)}</ul></div>}
+          {scan.bibles.length > 0 && <TranslationStatus translations={translations} />}
           {skipped.length > 0 && <div><h3>{t('dialogs.skippedBecauseNotSelected')}</h3><ul className="hint">{skipped.map((x) => <li key={x.id}>{x.name} ({x.file}), {langName(x.lang)}</li>)}</ul></div>}
         </>
       )}
@@ -446,6 +452,66 @@ export function TranslationsDialog({ translations, add, remove, onClose }: {
         ))}
       </ul>
       <p className="hint">{t('dialogs.biblequoteZipOrBibleqtIni')}</p>
+    </Modal>
+  )
+}
+
+/** Які з потрібних церкві перекладів уже є. Кілька модулів з однією назвою показуємо всі, не вибираючи за оператора. */
+export function TranslationStatus({ translations }: { translations: TranslationInfo[] }) {
+  return (
+    <div>
+      <h3>{t('welcome.status')}</h3>
+      <ul className="pick status-list">
+        {EXPECTED.map((c) => {
+          const own = translations.filter((x) => x.key === c.key)
+          return (
+            <li key={c.key} data-translation={c.key}>
+              <b>{getLang() === 'en' ? c.en : c.uk}</b>
+              <span className={`badge ${own.length ? 'ready' : ''}`}>{t(own.length ? 'welcome.installed' : 'welcome.missing')}</span>
+              {own.length > 1 ? <small>{t('welcome.several', { p0: own.map((x) => x.source ?? x.id).join(', ') })}</small> : own[0]?.source && <small>{own[0].source}</small>}
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
+
+/** Перший запуск: захищені переклади в програму не вбудовано, їх бере з теки сам користувач. */
+export function WelcomeDialog({ translations, choose, onClose }: { translations: TranslationInfo[]; choose: () => void; onClose: () => void }) {
+  return (
+    <Modal
+      wide title={t('welcome.title')} onClose={onClose}
+      footer={<><button className="end" onClick={onClose}>{t('welcome.later')}</button><button className="primary" onClick={choose}><FolderInput size={16} />{t('dialogs.chooseTheVisiobibleFolder')}</button></>}
+    >
+      <p>{t('welcome.text')}</p>
+      <TranslationStatus translations={translations} />
+    </Modal>
+  )
+}
+
+export function PlanTimerDialog({ item, onSave, onClose }: {
+  item: Extract<PlanItem, { kind: 'timer' }> | null
+  onSave: (i: Extract<PlanItem, { kind: 'timer' }>) => void
+  onClose: () => void
+}) {
+  const [title, setTitle] = useState(item?.title ?? '')
+  const [timer, setTimer] = useState(item?.timer ?? { kind: 'countdown' as const, durationMs: 5 * 60_000, until: '10:00' })
+  return (
+    <Modal
+      title={t('plan.timer')} onClose={onClose}
+      footer={
+        <>
+          <button className="end" onClick={onClose}>{t('dialogs.cancel')}</button>
+          <button className="primary" onClick={() => onSave({ id: item?.id ?? crypto.randomUUID(), kind: 'timer', title: title.trim() || t('main.timer'), timer })}>{t('dialogs.save')}</button>
+        </>
+      }
+    >
+      <Field label={t('dialogs.nameInThePlan')}><input autoFocus value={title} placeholder={t('main.timer')} onChange={(e) => setTitle(e.target.value)} /></Field>
+      <Segmented label={t('dialogs.timerType')} value={timer.kind} onChange={(kind) => setTimer({ ...timer, kind })} options={[['countdown', t('dialogs.countdown')], ['until', t('dialogs.untilATime')], ['elapsed', t('dialogs.stopwatch')]]} />
+      {timer.kind === 'countdown' && <Field label={t('dialogs.minutes')}><input type="number" min={1} max={600} value={timer.durationMs / 60_000} onChange={(e) => setTimer({ ...timer, durationMs: Math.min(600, Math.max(1, Math.floor(Number(e.target.value) || 1))) * 60_000 })} /></Field>}
+      {timer.kind === 'until' && <Field label={t('dialogs.time')}><input type="time" value={timer.until} onChange={(e) => e.target.value && setTimer({ ...timer, until: e.target.value })} /></Field>}
+      <p className="hint">{t('plan.timerHint')}</p>
     </Modal>
   )
 }

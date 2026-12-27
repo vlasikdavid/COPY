@@ -79,12 +79,18 @@ export interface Theme {
   /** Затемнення фону, 0..0.9 */
   dim: number
   textColor: string
-  font: 'sans' | 'serif'
+  /** sans і serif вбудовані; інакше назва шрифту цього комп'ютера */
+  font: string
   /** Збільшувати текст на весь слайд. У темах зі старих версій поля немає: вважаємо ввімкненим */
   fill?: boolean
   /** Без fill: висота шрифту у відсотках від висоти екрана */
   size: number
   bold: boolean
+  /** Жирність 300–900. Немає: за полем bold */
+  weight?: number
+  /** Тінь під текстом. Немає або 0: без тіні */
+  shadow?: number
+  shadowColor?: string
   uppercase: boolean
   align: 'left' | 'center'
   position: 'top' | 'center' | 'bottom'
@@ -146,6 +152,7 @@ export type PlanItem =
   | { id: string; kind: 'deck'; deckId: string }
   | { id: string; kind: 'media'; mediaId: string }
   | { id: string; kind: 'text'; title: string; text: string }
+  | { id: string; kind: 'timer'; title: string; timer: Pick<Timer, 'kind' | 'durationMs' | 'until'> }
 
 export type Transition = 'cut' | 'fade' | 'slide' | 'up' | 'zoom' | 'zoomOut' | 'blur' | 'wipe'
 export type OutputRole = 'main' | 'stage'
@@ -177,9 +184,17 @@ export interface Settings {
   maxChars: number
   /** Слухання проповіді */
   speechMode: 'off' | 'suggest' | 'auto'
+  /** deepgram: через інтернет; vosk: на цьому комп'ютері */
+  speechEngine: 'deepgram' | 'vosk'
   speechDevice: string
   speechNoise: boolean
   quoteSuggest: boolean
+  /** Пропонувати пісні за почутими словами */
+  songSuggest: boolean
+  /** Слухати всі канали мікшера, а не лише перші два */
+  allChannels: boolean
+  /** Куди писати звук. Порожньо: ще не вибрано */
+  recordDir: string
   /** Не пропонувати вірші, доки на екрані пісня */
   holdDuringSong: boolean
   /** Титри для OBS на http://localhost:порт */
@@ -189,6 +204,10 @@ export interface Settings {
   keys: KeyMap
   /** Цифри 1–9 показують слайд із цим номером */
   digits: boolean
+  /** Як показувати слайди в центрі пульта */
+  view: 'slides' | 'lines'
+  /** Майстер першого запуску вже показано */
+  welcomed: boolean
   /** Масштаб пульта */
   uiScale: number
   /** Ширина мініатюри слайда в пікселях */
@@ -294,6 +313,8 @@ export interface Timer {
   startedAt: number
   /** Для «до часу»: абсолютний момент, обчислений під час запуску */
   targetAt: number
+  /** Колір цифр на весь екран: на світлому фоні білих не видно */
+  color?: string
 }
 
 export interface LiveState {
@@ -331,6 +352,10 @@ export interface OutputsState {
 
 export interface TranslationInfo extends BibleStats {
   id: string
+  /** Ключ у каталозі відомих перекладів */
+  key?: string
+  /** Файл або тека, звідки імпортовано */
+  source?: string
   short: string
   name: string
   nameEn: string
@@ -374,6 +399,33 @@ export interface QuoteMatch {
   score: number
 }
 
+/** Пісня, слова якої почуто */
+export interface SongMatch {
+  songId: string
+  /** Рядок, з якого показувати */
+  line: string
+  score: number
+}
+
+/** Стан української моделі для розпізнавання без інтернету */
+export interface OfflineModel {
+  installed: boolean
+  /** Чи є в збірці бібліотека розпізнавання для цієї системи */
+  supported: boolean
+  /** 0..1 під час завантаження */
+  progress: number | null
+}
+
+/** Текст слайдів із файлу презентації */
+export interface Presentation {
+  title: string
+  slides: string[]
+  /** Скільки сторінок без тексту: вони зроблені картинкою */
+  empty: number
+  /** Файли зображень стають слайдами-картинками */
+  images: MediaItem[]
+}
+
 export interface SpeechEvent {
   status: 'off' | 'connecting' | 'listening' | 'reconnecting' | 'error'
   message?: string
@@ -400,7 +452,25 @@ export interface SvitloApi {
   /** Ті самі вірші в іншому перекладі, узгоджені за нумерацією */
   parallel(translation: string, second: string, book: number, chapter: number): Promise<{ text: string; chapter: number; verse: number }[]>
   /** Вірші, які цитують, не називаючи місця. Шукає в усіх перекладах; fresh: скільки слів у кінці text нові */
-  findQuotes(translation: string, text: string, fresh: number): Promise<QuoteMatch[]>
+  findQuotes(translation: string, text: string, fresh: number, place?: { book: number; chapter: number | null }): Promise<QuoteMatch[]>
+  /** Пісні, слова яких прозвучали */
+  findSongs(text: string, fresh: number): Promise<SongMatch[]>
+  offlineModel(): Promise<OfflineModel>
+  /** download: завантажити; file: вибрати вже завантажений архів .zip */
+  installOffline(source: 'download' | 'file'): Promise<OfflineModel>
+  removeOffline(): Promise<OfflineModel>
+  onOffline(cb: (m: OfflineModel) => void): () => void
+  chooseRecordDir(): Promise<string | null>
+  /** Повертає шлях до файлу */
+  startRecording(rate: number, channels: number): Promise<string>
+  recordAudio(pcm: ArrayBuffer): void
+  /** Запис перервався сам: диск повний або його від'єднано */
+  onRecordFailed(cb: (message: string) => void): () => void
+  stopRecording(): Promise<{ path: string; seconds: number } | null>
+  /** Презентація PPTX або PDF, чи зображення слайдів. null: скасовано */
+  importPresentation(): Promise<Presentation | null>
+  exportKeys(keys: KeyMap): Promise<string | null>
+  importKeys(): Promise<KeyMap | null>
   hasSpeechKey(): Promise<boolean>
   /** Порожній рядок видаляє ключ */
   setSpeechKey(key: string): Promise<{ stored: boolean }>

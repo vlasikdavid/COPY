@@ -12,7 +12,7 @@ const devCsp: Plugin = {
 }
 
 export default defineConfig({
-  main: {},
+  main: { build: { rollupOptions: { input: { index: resolve('src/main/index.ts'), 'vosk-worker': resolve('src/main/vosk-worker.ts') } } } },
   preload: {},
   renderer: {
     plugins: [react(), devCsp],

@@ -9,6 +9,11 @@ files:
 extraResources:
   - from: resources/bibles
     to: bibles
+  # Локальне розпізнавання мови; завантажує scripts/fetch-vosk.mjs
+  - from: vendor/vosk/${os}
+    to: vosk
+# koffi має готові файли для кожної системи: збирати його з коду не треба.
+npmRebuild: false
 artifactName: ${productName}-${version}-${os}-${arch}.${ext}
 mac:
   category: public.app-category.productivity

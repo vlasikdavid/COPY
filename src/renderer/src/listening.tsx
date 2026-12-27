@@ -1,42 +1,84 @@
 import { t } from '../../shared/i18n'
 import { Mic, MicOff, Settings as Gear } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { formatRef } from '../../shared/bible'
+import { bookName, formatRef } from '../../shared/bible'
 import { QUOTE_WINDOWS } from '../../shared/detect'
 import { DetectionBoard, type Detection } from '../../shared/detections'
-import { ReferenceListener, voiceCommand, type Heard, type VoiceCommand } from '../../shared/spoken'
-import type { Settings, SpeechEvent } from '../../shared/types'
+import { namedTranslation, ReferenceListener, voiceCommand, type Heard, type VoiceCommand } from '../../shared/spoken'
+import { REPEAT_MS } from '../../shared/detect'
+import type { Settings, SongMatch, SpeechEvent, TranslationInfo } from '../../shared/types'
+
+import { Segmented } from './ui'
 
 type Status = SpeechEvent['status']
-/** Вмикає джерело звуку. Повертає функцію зупинки. */
+/** Скільки назва перекладу чекає на місце, якого вона стосується */
+const NAMED_MS = 20_000
+export interface Capture {
+  stop: () => void
+  /** Назва пристрою, як її бачить система */
+  device: string
+  channels: number
+}
+
+async function openInput(s: Pick<Settings, 'speechDevice' | 'speechNoise' | 'speechGain' | 'allChannels'>): Promise<MediaStream> {
+  const audio: MediaTrackConstraints = {
+    // Обробка голосу в Chrome зводить звук до одного каналу, тому для мікшера вона вимкнена.
+    echoCancellation: false, noiseSuppression: s.speechNoise && !s.allChannels, autoGainControl: s.speechGain === 1 && !s.allChannels,
+    ...(s.allChannels ? { channelCount: { ideal: 32 } } : {}),
+    ...(s.speechDevice ? { deviceId: { exact: s.speechDevice } } : {})
+  }
+  return navigator.mediaDevices.getUserMedia({ audio }).catch((e: DOMException) => {
+    throw new Error(e.name === 'OverconstrainedError' || e.name === 'NotFoundError' ? t('listening.theSelectedSoundSourceIs') : t('listening.noAccessToTheMicrophone'))
+  })
+}
+
+/** Пише вхід у WAV окремо від розпізнавання: 48 кГц, до двох каналів, без обробки. */
+export async function captureRecording(s: Settings, onLevel: (level: number) => void, onEnded: () => void): Promise<Capture & { path: string }> {
+  const stream = await openInput({ ...s, speechNoise: false, speechGain: 1.0001 })
+  const ctx = new AudioContext({ sampleRate: 48000 })
+  const stop = (): void => {
+    stream.getTracks().forEach((x) => x.stop())
+    if (ctx.state !== 'closed') void ctx.close()
+  }
+  try {
+    const track = stream.getAudioTracks()[0]
+    track.onended = onEnded
+    await ctx.audioWorklet.addModule('./pcm-worklet.js')
+    const path = await window.svitlo.startRecording(48000, 2)
+    const node = new AudioWorkletNode(ctx, 'pcm', { numberOfOutputs: 0, processorOptions: { stereo: true } })
+    node.port.onmessage = (m: MessageEvent<{ buffer: ArrayBuffer; level: number }>) => {
+      window.svitlo.recordAudio(m.data.buffer)
+      onLevel(m.data.level)
+    }
+    ctx.createMediaStreamSource(stream).connect(node)
+    return { stop, path, device: track.label, channels: track.getSettings().channelCount ?? 1 }
+  } catch (e) {
+    stop()
+    throw e
+  }
+}
+
+/** Вмикає джерело звуку для розпізнавання. */
 export async function captureAudio(
-  s: Pick<Settings, 'speechDevice' | 'speechNoise' | 'speechGain'>,
+  s: Pick<Settings, 'speechDevice' | 'speechNoise' | 'speechGain' | 'allChannels'>,
   onChunk: (m: { buffer: ArrayBuffer; level: number }) => void,
   onEnded: () => void
-): Promise<() => void> {
-  const audio = { echoCancellation: false, noiseSuppression: s.speechNoise, autoGainControl: s.speechGain === 1 }
-  const stream = await navigator.mediaDevices
-    .getUserMedia({ audio: s.speechDevice ? { ...audio, deviceId: { exact: s.speechDevice } } : audio })
-    .catch((e: DOMException) => {
-      throw new Error(
-        e.name === 'OverconstrainedError' || e.name === 'NotFoundError'
-          ? t('listening.theSelectedSoundSourceIs')
-          : t('listening.noAccessToTheMicrophone')
-      )
-    })
+): Promise<Capture> {
+  const stream = await openInput(s)
   const ctx = new AudioContext({ sampleRate: 16000 })
   const stop = (): void => {
     stream.getTracks().forEach((x) => x.stop())
     if (ctx.state !== 'closed') void ctx.close()
   }
   try {
-    stream.getAudioTracks()[0].onended = onEnded
+    const track = stream.getAudioTracks()[0]
+    track.onended = onEnded
     await ctx.audioWorklet.addModule('./pcm-worklet.js')
     const node = new AudioWorkletNode(ctx, 'pcm', { numberOfOutputs: 0 })
     node.port.onmessage = (m: MessageEvent<{ buffer: ArrayBuffer; level: number }>) => onChunk(m.data)
     const gain = new GainNode(ctx, { gain: s.speechGain })
     ctx.createMediaStreamSource(stream).connect(gain).connect(node)
-    return stop
+    return { stop, device: track.label, channels: track.getSettings().channelCount ?? 1 }
   } catch (e) {
     stop()
     throw e
@@ -44,7 +86,7 @@ export async function captureAudio(
 }
 
 /** Захоплення звуку, розшифровка і пошук місць. onAuto викликається лише в автоматичному режимі. */
-export function useListening(settings: Settings, onAuto: (d: Detection) => void, onCommand: (c: VoiceCommand) => void, singing: boolean) {
+export function useListening(settings: Settings, onAuto: (d: Detection) => void, onCommand: (c: VoiceCommand) => void, singing: boolean, translations: TranslationInfo[]) {
   const [status, setStatus] = useState<Status>('off')
   const [message, setMessage] = useState('')
   const [lines, setLines] = useState<string[]>([])
@@ -53,14 +95,20 @@ export function useListening(settings: Settings, onAuto: (d: Detection) => void,
   const [found, setFound] = useState<Detection[]>([])
   const board = useRef(new DetectionBoard())
   const listener = useRef(new ReferenceListener())
+  const [songs, setSongs] = useState<SongMatch[]>([])
+  const [device, setDevice] = useState('')
   const capture = useRef<{ stop: () => void } | null>(null)
+  /** Переклад назвали без місця: він чекає на наступне назване місце */
+  const named = useRef({ id: '', at: 0 })
+  const lastRef = useRef<{ h: Heard; at: number } | null>(null)
+  const songSeen = useRef(new Map<string, number>())
   const recent = useRef<string[]>([])
   /** Місця з попереднього проміжного тексту: показуємо лише ті, що повторилися двічі поспіль */
   const guesses = useRef<string[]>([])
   /** Пропозиції обробляються по черзі, хоча тексти віршів завантажуються асинхронно */
   const queue = useRef<Promise<void>>(Promise.resolve())
-  const latest = useRef({ settings, onAuto, onCommand, singing })
-  latest.current = { settings, onAuto, onCommand, singing }
+  const latest = useRef({ settings, onAuto, onCommand, singing, translations })
+  latest.current = { settings, onAuto, onCommand, singing, translations }
 
   const enqueue = useCallback((job: () => Promise<void>) => {
     queue.current = queue.current.then(job).catch(console.error)
@@ -73,11 +121,16 @@ export function useListening(settings: Settings, onAuto: (d: Detection) => void,
     return d.from === null ? (verses[0] ?? '') : verses.slice(d.from - 1, d.to ?? d.from).join(' ')
   }
 
-  const reference = useCallback(async (h: Heard, provisional: boolean) => {
-    const { translation } = latest.current.settings
-    const text = await textOf(translation, h)
+  const reference = useCallback(async (h: Heard, provisional: boolean, translation: string | null = null) => {
+    const said = latest.current.translations.find((x) => x.id === translation)
+    const main = latest.current.settings.translation
+    // У названому перекладі може не бути цієї книги: тоді діє основний.
+    const own = said && said.id !== main ? await textOf(said.id, h) : null
+    const text = own ?? (await textOf(main, h))
     if (text === null) return
-    const { status: result, item } = board.current.addReference(h, { text, short: '' }, Date.now(), provisional)
+    const info = own === null ? { text, short: '' } : { text, short: said!.short, translation: said!.id }
+    if (!provisional) lastRef.current = { h, at: Date.now() }
+    const { status: result, item } = board.current.addReference(h, info, Date.now(), provisional)
     setFound(board.current.items)
     const { settings: s, onAuto: auto } = latest.current
     // Автоматично йде лише назване місце з віршем, з остаточного тексту і без Safe Mode.
@@ -122,7 +175,16 @@ export function useListening(settings: Settings, onAuto: (d: Detection) => void,
           if (command) latest.current.onCommand(command)
           return
         }
-        for (const h of listener.current.push(text)) enqueue(() => reference(h, false))
+        const translation = namedTranslation(text, latest.current.translations)
+        const heardRefs = listener.current.push(text)
+        const waiting = Date.now() - named.current.at < NAMED_MS ? named.current.id : null
+        for (const h of heardRefs) enqueue(() => reference(h, false, translation ?? waiting))
+        // Назва стосується лише одного місця: наступні знову основним перекладом.
+        if (heardRefs.length) named.current.at = 0
+        else if (translation) named.current = { id: translation, at: Date.now() }
+        // «А в Огієнка читаємо так»: те саме місце, інший переклад.
+        const before = lastRef.current
+        if (translation && !heardRefs.length && before && Date.now() - before.at < REPEAT_MS) enqueue(() => reference(before.h, false, translation))
         enqueue(async () => {
           board.current.dropProvisional()
           setFound(board.current.items)
@@ -130,9 +192,18 @@ export function useListening(settings: Settings, onAuto: (d: Detection) => void,
         const words = text.split(/\s+/)
         const heard = [...recent.current, ...words]
         recent.current = heard.slice(-QUOTE_WINDOWS[0])
+        if (s.songSuggest) {
+          enqueue(async () => {
+            const now = Date.now()
+            const list = (await window.svitlo.findSongs(heard.join(' '), words.length)).filter((x) => now - (songSeen.current.get(x.songId) ?? -Infinity) >= REPEAT_MS)
+            if (!list.length) return
+            for (const x of list) songSeen.current.set(x.songId, now)
+            setSongs((old) => [...list, ...old.filter((o) => !list.some((x) => x.songId === o.songId))].slice(0, 8))
+          })
+        }
         if (!s.quoteSuggest) return
         enqueue(async () => {
-          const list = await window.svitlo.findQuotes(s.translation, heard.join(' '), words.length)
+          const list = await window.svitlo.findQuotes(s.translation, heard.join(' '), words.length, listener.current.place())
           if (!board.current.addQuotes(list, Date.now())) return
           const best = board.current.items[0]
           listener.current.setContext(best.book, best.chapter, best.to)
@@ -166,23 +237,27 @@ export function useListening(settings: Settings, onAuto: (d: Detection) => void,
     listener.current.reset()
     recent.current = []
     guesses.current = []
+    named.current.at = 0
+    lastRef.current = null
     try {
-      if (!(await window.svitlo.hasSpeechKey())) throw new Error(t('listening.firstEnterADeepgramKey'))
+      if (s.speechEngine === 'deepgram' && !(await window.svitlo.hasSpeechKey())) throw new Error(t('listening.firstEnterADeepgramKey'))
       // Спершу сервіс (він же просить дозвіл macOS), потім звук.
       if (!(await window.svitlo.startSpeech()) || run !== attempt.current) return
-      const stopCapture = await captureAudio(s, (m) => {
+      const input = await captureAudio(s, (m) => {
         window.svitlo.speechAudio(m.buffer)
         setLevel(m.level)
       }, () => void halt(t('listening.theSoundSourceWasDisconnected')))
-      if (run !== attempt.current) return stopCapture()
-      capture.current = { stop: stopCapture }
+      if (run !== attempt.current) return input.stop()
+      capture.current = input
+      setDevice(input.device)
     } catch (e) {
       await halt((e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))
     }
   }, [])
 
   return {
-    status, message, lines, interim, level, found, start, stop,
+    status, message, lines, interim, level, found, songs, device, start, stop,
+    dismissSong: (id: string) => setSongs((l) => l.filter((x) => x.songId !== id)),
     dismiss: (id: string) => {
       board.current.dismiss(id)
       setFound(board.current.items)
@@ -193,17 +268,20 @@ export function useListening(settings: Settings, onAuto: (d: Detection) => void,
 
 const titles = (): Record<Status, string> => ({ off: t('dialogs.off'), connecting: t('listening.connecting'), listening: t('listening.listening'), reconnecting: t('listening.reconnecting'), error: t('listening.error') })
 
-export function ListeningPanel({ state, settings, singing, mainTranslation, openSettings, onShow, onOpen }: {
+export function ListeningPanel({ state, settings, singing, mainTranslation, songTitle, openSettings, onShow, onOpen, onSong }: {
   state: ReturnType<typeof useListening>
   settings: Settings
   singing: boolean
   /** Коротка назва основного перекладу: ним показуються названі місця */
   mainTranslation: string
+  songTitle: (id: string) => string
+  onSong: (m: SongMatch, live: boolean) => void
   openSettings: () => void
   onShow: (d: Detection) => void
   onOpen: (d: Detection) => void
 }) {
-  const { status, message, lines, interim, level, found } = state
+  const { status, message, lines, interim, level, found, songs, device } = state
+  const [tab, setTab] = useState<'verses' | 'songs'>('verses')
   const on = status === 'listening' || status === 'connecting' || status === 'reconnecting'
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -228,10 +306,32 @@ export function ListeningPanel({ state, settings, singing, mainTranslation, open
       {on && <div className="level" role="meter" aria-label={t('listening.soundLevel')}><span style={{ width: `${Math.min(100, Math.sqrt(level) * 160)}%` }} /></div>}
       {message && <p className={status === 'error' ? 'speech-error' : 'hint'}>{message}</p>}
       {(lines.length > 0 || interim) && <div className="transcript" ref={box}>{lines.join(' ')} <i>{interim}</i></div>}
+      {on && device && <p className="hint device">{device}{' · '}{t(settings.speechEngine === 'vosk' ? 'speech.engineVosk' : 'speech.engineDeepgram')}</p>}
       {on && note && <p className="hint">{note}</p>}
-      {found.length > 0 && (
+      {(found.length > 0 || songs.length > 0) && (
+        <Segmented
+          label={t('det.title')} value={tab} onChange={setTab}
+          options={[['verses', t('det.versesTab', { p0: found.length })], ['songs', t('det.songsTab', { p0: songs.length })]]}
+        />
+      )}
+      {tab === 'songs' && songs.length > 0 && (
+        <ul className="found">
+          {songs.map((m) => (
+            <li key={m.songId}>
+              <button className="row" onClick={() => onSong(m, false)}>
+                <span className="found-head"><b>{songTitle(m.songId)}</b><span className="badge licensed">{t('det.likely')}</span></span>
+                <span className="found-text">{m.line}</span>
+              </button>
+              <div className="tools">
+                <button className="primary" onClick={() => onSong(m, true)}>{t('det.show')}</button>
+                <button aria-label={t('listening.dismiss', { p0: songTitle(m.songId) })} onClick={() => state.dismissSong(m.songId)}>{t('det.dismiss')}</button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {tab === 'verses' && found.length > 0 && (
         <>
-          <h2>{t('det.title')}</h2>
           <ul className="found">
             {found.map((d) => {
               const ref = formatRef(d.book, d.chapter, d.from, d.to)
@@ -239,7 +339,7 @@ export function ListeningPanel({ state, settings, singing, mainTranslation, open
                 <li key={d.id} className={d.provisional ? 'provisional' : ''}>
                   <button className="row" title={t('listening.openTheChapter')} onClick={() => onOpen(d)}>
                     <span className="found-head">
-                      <b>{d.kind === 'quote' && d.to! > d.from! ? t('det.looksLike', { p0: ref }) : ref}</b>
+                      <b>{d.bookOnly ? bookName(d.book) : d.kind === 'quote' && d.to! > d.from! ? t('det.looksLike', { p0: ref }) : ref}</b>
                       <span className={`badge ${d.kind === 'reference' ? 'ready' : 'licensed'}`}>{t(d.kind === 'reference' ? 'det.exact' : 'det.likely')}</span>
                     </span>
                     <small>{d.found.join(', ') || mainTranslation}</small>

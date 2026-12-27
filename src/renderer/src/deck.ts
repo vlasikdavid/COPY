@@ -2,9 +2,10 @@ import { defaultThemes } from '../../shared/defaults'
 import { t, type Key } from '../../shared/i18n'
 import { formatRef } from '../../shared/bible'
 import { splitLines, versePages } from '../../shared/paging'
+import { formatTimer } from '../../shared/timer'
 import { parseSong } from '../../shared/text'
 import type {
-  Backdrop, Background, BibleOpen, CustomDeck, CustomSlide, Library, MediaItem, PlanItem, ResolvedBackground, ResolvedElement, ResolvedTheme, Slide, Theme, TranslationInfo
+  Backdrop, Background, BibleOpen, CustomDeck, CustomSlide, Library, MediaItem, PlanItem, ResolvedBackground, ResolvedElement, ResolvedTheme, Slide, Theme, Timer, TranslationInfo
 } from '../../shared/types'
 
 /** Те, що відкрито в центрі. Елемент плану без власного id. */
@@ -14,6 +15,9 @@ export type Open =
   | { kind: 'media'; mediaId: string }
   | { kind: 'deck'; deckId: string }
   | { kind: 'text'; id: string; title: string; text: string }
+  | Extract<PlanItem, { kind: 'timer' }>
+  /** Усі слайди плану підряд */
+  | { kind: 'plan' }
 
 export interface DeckSlide {
   key: string
@@ -21,6 +25,12 @@ export interface DeckSlide {
   slide: Slide
   /** Для Біблії: які вірші на слайді */
   verses?: [number, number]
+  /** Замість тексту запускає таймер */
+  timer?: Extract<PlanItem, { kind: 'timer' }>['timer']
+  /** Для плану: назва елемента перед його першим слайдом */
+  group?: string
+  /** Для плану: звідки слайд */
+  source?: PlanItem
 }
 
 export interface Deck {
@@ -65,6 +75,8 @@ export function idleBackdrop(lib: Library): Backdrop | null {
   const t = lib.themes.find((x) => x.id === lib.settings.idleThemeId)
   return t ? { background: resolveBackground(t.background, lib.media), dim: t.dim } : null
 }
+
+const timerPreview = (x: Pick<Timer, 'kind' | 'durationMs' | 'until'>): string => (x.kind === 'until' ? x.until : formatTimer(x.kind === 'elapsed' ? 0 : x.durationMs, x.kind))
 
 function songSlides(text: string, key: string, theme: ResolvedTheme, maxLines: number): DeckSlide[] {
   return parseSong(text).flatMap((s, i) => {
@@ -148,9 +160,34 @@ export function buildDeck(lib: Library, open: Open, chapter: Chapter, main: Tran
       const d = lib.decks.find((x) => x.id === open.deckId)
       return d ? { title: d.title, subtitle: t('deck.customSlides'), slides: deckSlides(d, lib.media) } : null
     }
+    case 'timer':
+      return {
+        title: open.title, subtitle: t('main.timer'),
+        slides: [{
+          key: `timer:${open.id}`, label: '', timer: open.timer,
+          slide: { type: 'text', text: timerPreview(open.timer), footer: '', theme: themeFor(lib, lib.settings.idleThemeId, 'black') }
+        }]
+      }
+    case 'plan':
+      return null
     case 'text':
       return { title: open.title, subtitle: t('library.text'), slides: songSlides(open.text, `text:${open.id}`, themeFor(lib, null, lib.settings.songThemeId), 0) }
   }
+}
+
+/** Для якого розділу потрібні вірші. */
+export const chapterKey = (b: Pick<BibleOpen, 'translation' | 'book' | 'chapter'>, second: string | null): string => `${b.translation}:${b.book}:${b.chapter}:${second}`
+
+/** Весь план одним списком: слайди кожного елемента готові наперед. */
+export function buildPlan(lib: Library, chapterOf: (b: BibleOpen) => Chapter | undefined, info: (id: string | null) => TranslationInfo | undefined, second: string | null): Deck {
+  const slides = lib.plan.flatMap((item): DeckSlide[] => {
+    const chapter = item.kind === 'bible' ? chapterOf(item) : undefined
+    if (item.kind === 'bible' && !chapter) return []
+    const deck = buildDeck(lib, item, chapter ?? { id: '', verses: [], second: [] }, item.kind === 'bible' ? info(item.translation) : undefined, info(second))
+    const own = (deck?.slides ?? []).filter((s) => item.kind !== 'bible' || (s.verses![1] >= item.from && s.verses![0] <= item.to))
+    return own.map((s, i) => ({ ...s, key: `${s.key}@${item.id}`, source: item, ...(i === 0 ? { group: planTitle(lib, item) } : {}) }))
+  })
+  return { title: t('plan.all'), subtitle: t('plan.count', { p0: lib.plan.length, p1: slides.length }), slides }
 }
 
 export function planTitle(lib: Library, item: PlanItem): string {
@@ -166,6 +203,7 @@ export function planTitle(lib: Library, item: PlanItem): string {
     case 'bible':
       return formatRef(item.book, item.chapter, item.from, item.to)
     case 'text':
+    case 'timer':
       return item.title
   }
 }

@@ -25,9 +25,21 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      # Збираємо і для Intel, а npm ставить двійкові файли лише для системи, на якій працює.
+      - run: npm install --no-save --force @koromix/koffi-darwin-x64@$(node -p "require('koffi/package.json').version")
       - run: npm run dist -- --mac
+      - name: В обох збірках є локальне розпізнавання
+        run: |
+          for app in dist/mac dist/mac-arm64; do lipo -info "$app/Svitlo.app/Contents/Resources/vosk/libvosk.dylib"; done
+          find dist/mac/Svitlo.app -name '*.node' -path '*koffi*' -exec file {} + | grep x86_64
+          find dist/mac-arm64/Svitlo.app -name '*.node' -path '*koffi*' -exec file {} + | grep arm64
       - name: Перевірка зібраної програми
         run: node e2e/app.mjs
+        env:
+          APP: dist/mac-arm64/Svitlo.app/Contents/MacOS/Svitlo
+          SHOTS: shots
+      - name: Розпізнавання без інтернету
+        run: node e2e/offline.mjs
         env:
           APP: dist/mac-arm64/Svitlo.app/Contents/MacOS/Svitlo
           SHOTS: shots
@@ -56,6 +68,11 @@ jobs:
       - run: npm run dist -- --win
       - name: Перевірка зібраної програми
         run: node e2e/app.mjs
+        env:
+          APP: dist/win-unpacked/Svitlo.exe
+          SHOTS: shots
+      - name: Розпізнавання без інтернету
+        run: node e2e/offline.mjs
         env:
           APP: dist/win-unpacked/Svitlo.exe
           SHOTS: shots

@@ -32,6 +32,14 @@ describe('цитати без посилання', () => {
       expect(await find(t), t).toEqual([])
     }
   })
+  it('у названому розділі, потім у книзі, потім всюди', async () => {
+    const at = async (text: string, place?: { book: number; chapter: number | null }) => (await b.findQuotes('kp', text, undefined, place)).map((m) => `${m.book + 1}:${m.chapter}:${m.from}`)
+    // Молитва «Отче наш» є в Матвія 6 і Луки 11
+    const text = 'Give us this day our daily bread. And forgive us our debts, as we forgive our debtors'
+    expect((await at(text, { book: 39, chapter: 6 }))[0]).toBe('40:6:11')
+    expect((await at(text, { book: 39, chapter: null }))[0]).toBe('40:6:11')
+    expect((await at('For God so loved the world that he gave', { book: 39, chapter: 6 }))[0]).toBe('43:3:16')
+  })
 })
 
 describe('панель пропозицій', () => {
@@ -75,5 +83,12 @@ describe('панель пропозицій', () => {
     expect(b.addReference(ref(5), info, 1500)).toMatchObject({ status: 'confirmed', item: { provisional: false } })
     b.dropProvisional()
     expect(show(b)).toEqual(['r5', 'r28'])
+  })
+  it('книга без розділу поступається точнішому місцю, інший переклад це окрема пропозиція', () => {
+    const b = new DetectionBoard()
+    b.addReference({ book: 42, chapter: 1, from: null, to: null, confidence: 0.5, bookOnly: true }, info, 0)
+    b.addReference(ref(16), info, 1000)
+    expect(show(b)).toEqual(['r16'])
+    expect(b.addReference(ref(16), { ...info, short: 'Огієнко', translation: 'og' }, 2000)).toMatchObject({ status: 'new', item: { translation: 'og', found: ['Огієнко'] } })
   })
 })

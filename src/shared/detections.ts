@@ -11,7 +11,8 @@ export interface Detection {
   from: number | null
   to: number | null
   confidence: number
-  /** Для цитати: переклад, яким її показати. Для названого місця діє основний переклад */
+  bookOnly?: boolean
+  /** Яким перекладом показати. Для названого місця: лише якщо переклад теж назвали, інакше діє основний */
   translation?: string
   short: string
   /** Переклади, де знайдено цитату */
@@ -23,6 +24,7 @@ export interface Detection {
 }
 
 const MAX = 12
+const refKey = (d: Pick<Heard, 'book' | 'chapter' | 'from' | 'to'>, translation = ''): string => `${translation}:${d.book}:${d.chapter}:${d.from}:${d.to}`
 
 /** Список пропозицій: без повторів протягом REPEAT_MS, з уточненням місць і об'єднанням віршів поспіль. */
 export class DetectionBoard {
@@ -43,10 +45,10 @@ export class DetectionBoard {
   }
 
   /** new: з'явилося; confirmed: остаточний текст підтвердив проміжну пропозицію; repeat: уже було */
-  addReference(h: Heard, info: { text: string; short: string }, now: number, provisional = false): { status: 'new' | 'confirmed' | 'repeat'; item: Detection | null } {
-    const key = `${h.book}:${h.chapter}:${h.from}:${h.to}`
+  addReference(h: Heard, info: { text: string; short: string; translation?: string }, now: number, provisional = false): { status: 'new' | 'confirmed' | 'repeat'; item: Detection | null } {
+    const key = refKey(h, info.translation)
     if (!this.fresh(this.refs, key, now)) {
-      const same = this.items.find((x) => x.kind === 'reference' && x.provisional && `${x.book}:${x.chapter}:${x.from}:${x.to}` === key)
+      const same = this.items.find((x) => x.kind === 'reference' && x.provisional && refKey(x, x.translation) === key)
       if (!same || provisional) return { status: 'repeat', item: null }
       const item = { ...same, provisional: false, confidence: Math.max(same.confidence, h.confidence) }
       this.items = this.items.map((x) => (x === same ? item : x))
@@ -55,8 +57,9 @@ export class DetectionBoard {
     this.refs.set(key, now)
     this.mark(h, now)
     // «Івана 3» → «Івана 3:16»: уточнення замінює попередню картку. Так само назване місце замінює здогад за цитатою.
-    this.items = this.items.filter((x) => !(x.book === h.book && x.chapter === h.chapter && (x.from === null || (x.from === h.from && (x.kind === 'quote' || x.to! <= h.to!)))))
-    const item: Detection = { id: String(++this.n), kind: 'reference', ...h, ...info, found: [], at: now, provisional }
+    // Сама назва книги замінюється будь-яким точнішим місцем у ній.
+    this.items = this.items.filter((x) => !(x.bookOnly && x.book === h.book) && !(x.book === h.book && x.chapter === h.chapter && (x.from === null || (x.from === h.from && (x.kind === 'quote' || x.to! <= h.to!)))))
+    const item: Detection = { id: String(++this.n), kind: 'reference', ...h, ...info, found: info.short ? [info.short] : [], at: now, provisional }
     this.put(item)
     return { status: 'new', item }
   }
@@ -83,7 +86,7 @@ export class DetectionBoard {
 
   /** Остаточний текст не підтвердив проміжних пропозицій: прибираємо їх і дозволяємо з'явитися знову. */
   dropProvisional(): void {
-    for (const x of this.items) if (x.provisional) this.refs.delete(`${x.book}:${x.chapter}:${x.from}:${x.to}`)
+    for (const x of this.items) if (x.provisional) this.refs.delete(refKey(x, x.translation))
     this.items = this.items.filter((x) => !x.provisional)
   }
 

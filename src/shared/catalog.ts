@@ -31,14 +31,24 @@ export const CATALOG: CatalogEntry[] = [
   { key: 'kjv', match: /king james|\bkjv\b/i, uk: 'King James Version', en: 'King James Version', lang: 'en', license: 'ready' }
 ]
 
-export const inCatalog = (source: string, name: string): CatalogEntry | undefined =>
-  CATALOG.find((c) => c.match.test(source)) ?? CATALOG.find((c) => c.match.test(name))
+/**
+ * lang: мова самого тексту. Український модуль зі словом «Синодальний» у назві не є російським Синодальним:
+ * без цієї перевірки різні переклади отримували однакову назву.
+ */
+export const inCatalog = (source: string, name: string, lang = 'other'): CatalogEntry | undefined => {
+  const list = lang === 'other' ? CATALOG : CATALOG.filter((c) => c.lang === lang)
+  return list.find((c) => c.match.test(source)) ?? list.find((c) => c.match.test(name))
+}
+
+/** Переклади, про які майстер першого запуску каже, чи їх установлено. */
+export const EXPECTED = ['ohienko', 'turkoniak', 'kulish', 'khomenko', 'hyzha', 'cuv', 'synodal', 'rst', 'kjv'].map((k) => CATALOG.find((c) => c.key === k)!)
 
 /** Усе в каталозі, крім KJV, це переклади, які вибрала церква: під час імпорту вони позначені наперед. */
-export const isWanted = (source: string, name: string): boolean => {
-  const c = inCatalog(source, name)
+export const isWanted = (source: string, name: string, lang = 'other'): boolean => {
+  const c = inCatalog(source, name, lang)
   return !!c && c.key !== 'kjv'
 }
 
-/** Потрібні лише видання «Псалмоспівів». Решту пісенників можна позначити вручну. */
-export const isWantedBook = (file: string, name: string, lang: string): boolean => lang === 'uk' && /псалмосп[иі]в|psalm/i.test(`${file} ${name}`)
+/** Пісенники, які вибрала церква. Мову визначено з тексту: російські видання ПВ сюди не потрапляють. */
+const BOOKS = /^(psalm|pv|p_s_ua|primirenie|sion)/i
+export const isWantedBook = (file: string, name: string, lang: string): boolean => lang === 'uk' && (BOOKS.test(file) || /псалмосп[иі]в/i.test(name))

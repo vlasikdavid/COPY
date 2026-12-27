@@ -23,7 +23,16 @@ const RETRY = [1000, 2000, 4000, 8000, 15000]
 /** 5 секунд звуку, доки з'єднання відновлюється */
 const MAX_BUFFER = 5 * 16000 * 2
 
-export class Speech {
+/** Однаковий для всіх рушіїв: пошук місць і панель не знають, хто розпізнає мову. */
+export interface SpeechEngine {
+  /** true: слухає; інакше причина вже надіслана подією */
+  start(): Promise<boolean>
+  /** 16 кГц, моно, 16 біт */
+  audio(chunk: ArrayBuffer): void
+  stop(): void
+}
+
+export class Speech implements SpeechEngine {
   private ws: WebSocket | null = null
   private run = 0
   private buffer: ArrayBuffer[] = []

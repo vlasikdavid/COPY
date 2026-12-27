@@ -9,6 +9,8 @@ export interface Heard {
   to: number | null
   /** 0..1 */
   confidence: number
+  /** Назвали лише книгу, розділ ще невідомий */
+  bookOnly?: boolean
 }
 
 const CHAPTERS = [
@@ -168,6 +170,8 @@ const CH = '(?:розділ\\p{L}*|глав\\p{L}*|chapter)'
 const VS = '(?:вірш\\p{L}*|стих\\p{L}*|verses?)'
 const RANGE = '(?: (?:по|до|та|і|й|вірш\\p{L}* по|вірш\\p{L}* до) #(\\d+)(?!\\d| (?:#|розділ|глав|псал|послання)))?'
 
+const LEAD = '(?:євангелі\\p{L}*|послання|посланні|книг[аиуі]|відкри(?:ймо|ваймо|йте|вайте|ваємо|ємо)|прочита(?:ймо|ємо))'
+
 type Build = (m: RegExpExecArray) => { chapter: number; from: number | null; to: number | null; sure: boolean } | null
 const num = (s: string | undefined): number | null => (s ? Number(s) : null)
 
@@ -178,7 +182,7 @@ const AFTER: [string, Build][] = [
     (m) => ({ chapter: Number(m[1] ?? m[2]), from: num(m[5]), to: num(m[6]) ?? num(m[5]), sure: !!(m[1] || m[3] || m[4] || m[7]) })
   ],
   [
-    `(?: ${FILL}){0,3} (?:${CH} #(\\d+)|#(\\d+)( ${CH})?)`,
+    `(?: ${FILL}){0,3} (?:${CH} #(\\d+)|#(\\d+)( ${CH})?)(?! ${VS})`,
     (m) => ({ chapter: Number(m[1] ?? m[2]), from: null, to: null, sure: !!(m[1] || m[3]) })
   ]
 ]
@@ -186,6 +190,8 @@ const AFTER: [string, Build][] = [
 interface Rule {
   /** Дешева перевірка: чи є в тексті назва книги. Складні вирази рушій компілює довго, тому лише за потреби. */
   gate?: RegExp
+  /** Поступається будь-якому точнішому збігу */
+  weak?: boolean
   re: RegExp
   build: (m: RegExpExecArray, last: Heard | null) => Heard | null
 }
@@ -212,6 +218,13 @@ const addBook = (pattern: string, book: (m: RegExpExecArray) => number, groups: 
       }
     })
   }
+  // Сама назва книги: лише після слова, яке показує, що йдеться про книгу, а не про людину.
+  RULES.push({
+    gate,
+    weak: true,
+    re: new RegExp(`${B}${LEAD}(?: ${FILL}){0,3} ${pattern}${E}`, flags),
+    build: (m) => ({ book: book(m.slice(0) as unknown as RegExpExecArray), chapter: 1, from: null, to: null, confidence: 0.5, bookOnly: true })
+  })
   // «шістнадцятий вірш третього розділу Євангелія від Івана»
   RULES.push({
     gate,
@@ -246,7 +259,7 @@ RULES.push({
 })
 RULES.push({
   re: new RegExp(`${B}(?:${VS}(?: ${FILL}){0,2} #(\\d+)${RANGE}|(?:${FILL} )?#(\\d+)${RANGE} ${VS})${E}`, flags),
-  build: (m, last) => last && { ...last, from: Number(m[1] ?? m[3]), to: Number(m[2] ?? m[4] ?? m[1] ?? m[3]), confidence: 0.85 }
+  build: (m, last) => !last || last.bookOnly ? null : { ...last, from: Number(m[1] ?? m[3]), to: Number(m[2] ?? m[4] ?? m[1] ?? m[3]), confidence: 0.85 }
 })
 RULES.push({
   re: new RegExp(`${B}(наступн|попередн)\\p{L}* ${VS}${E}`, flags),
@@ -256,6 +269,8 @@ RULES.push({
     return v < 1 ? null : { ...last, from: v, to: v, confidence: 0.85 }
   }
 })
+
+const WORTH = new RegExp(`наступн|попередн|${B}${LEAD}${E}`, 'u')
 
 /** «16 і 18» це два окремі вірші, «16 і 17» та «16 по 18»: діапазон. «З 16 по 5» обмежуємо першим віршем. */
 function places(h: Heard, matched: string): Heard[] {
@@ -282,6 +297,11 @@ export class ReferenceListener {
     this.tail = []
   }
 
+  /** Де зараз читають: назване місце або відкритий оператором розділ. */
+  place(): { book: number; chapter: number | null } | undefined {
+    return this.last ? { book: this.last.book, chapter: this.last.bookOnly ? null : this.last.chapter } : undefined
+  }
+
   push(phrase: string): Heard[] {
     const fresh = phrase.trim()
     if (!fresh) return []
@@ -296,11 +316,11 @@ export class ReferenceListener {
     let last = this.last
     // Довші правила стоять раніше: перекриті ними збіги відкидаємо.
     const taken: [number, number][] = []
-    if (!text.includes('#') && !/наступн|попередн/.test(text)) return []
+    if (!text.includes('#') && !WORTH.test(text)) return []
     const padded = ` ${text}`
     const matches = RULES.filter((r) => !r.gate || r.gate.test(padded)).flatMap((r, rule) => [...text.matchAll(r.re)].map((m) => ({ m: m as RegExpExecArray, r, rule })))
       .map((x) => ({ ...x, start: x.m.index, end: x.m.index + x.m[0].length }))
-      .sort((a, b) => b.end - b.start - (a.end - a.start) || a.rule - b.rule)
+      .sort((a, b) => Number(!!a.r.weak) - Number(!!b.r.weak) || b.end - b.start - (a.end - a.start) || a.rule - b.rule)
     const chosen: typeof matches = []
     for (const x of matches) {
       if (taken.some(([s, e]) => x.start < e && x.end > s)) continue
@@ -331,6 +351,32 @@ export class ReferenceListener {
     this.last = last
     return found
   }
+}
+
+/** Як переклади називають у проповіді: «у Огієнка», «в перекладі Турконяка». Ключі з каталогу. */
+const SPOKEN_NAMES: [RegExp, string[]][] = [
+  [/(?:^| )огі[єе]нк(?:а|о|ом|ові|у)(?= |$)/u, ['ohienko']],
+  [/(?:^| )т[уо]рк[оа]ня[кц]\p{L}*(?= |$)/u, ['turkoniak2022', 'turkoniak2020', 'turkoniak']],
+  [/(?:^| )куліш(?:а|ем|еві|у)?(?= |$)/u, ['kulish']],
+  [/(?:^| )хоменк(?:а|о|ом|ові|у)(?= |$)/u, ['khomenko']],
+  [/(?:^| )г[иі]ж(?:а|и|і|у|ою)(?= |$)/u, ['hyzha']],
+  [/(?:^| )деркач(?:а|ем|еві|у)?(?= |$)/u, ['derkach']],
+  [/(?:^| )син[оа]дальн\p{L}*(?= |$)/u, ['synodal', 'rst']],
+  [/(?:^| )сучасн\p{L}* переклад\p{L}*(?= |$)/u, ['cuv', 'modern']],
+  [/(?:^| )(?:король якова|короля якова|кінг джеймс\p{L}*|king james)(?= |$)/u, ['kjv']]
+]
+
+/** Переклад, який назвав проповідник, серед установлених. null: не назвав або такого немає. */
+export function namedTranslation(phrase: string, installed: { id: string; key?: string }[]): string | null {
+  const p = normalize(phrase)
+  let best: { at: number; id: string } | null = null
+  for (const [re, keys] of SPOKEN_NAMES) {
+    const m = re.exec(p)
+    if (!m || (best && best.at > m.index)) continue
+    const id = keys.flatMap((k) => installed.find((x) => x.key === k)?.id ?? [])[0]
+    if (id) best = { at: m.index, id }
+  }
+  return best?.id ?? null
 }
 
 export type VoiceCommand = 'next' | 'prev' | 'black' | 'clear' | 'clearAll'

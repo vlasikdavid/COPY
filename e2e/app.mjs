@@ -1,8 +1,9 @@
 // Запускає зібрану програму і проходить сценарій служіння. Linux: xvfb-run -a node e2e/app.mjs
 import assert from 'node:assert/strict'
-import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
 import { _electron } from 'playwright-core'
 import { WebSocketServer } from 'ws'
@@ -85,6 +86,15 @@ writeFileSync(join(dir, 'PresentFlow', 'songs.json'), JSON.stringify({
   ]
 }))
 let { app, page } = await launch()
+await step('майстер першого запуску: які переклади є', async () => {
+  const status = (key) => page.locator(`[data-translation=${key}]`)
+  await page.getByRole('heading', { name: 'Імпорт перекладів' }).waitFor()
+  await status('ohienko').getByText('не встановлено').waitFor()
+  await status('kulish').getByText('встановлено', { exact: true }).waitFor()
+  await status('kjv').getByText('встановлено', { exact: true }).waitFor()
+  await shot(page, 'welcome')
+  await page.getByRole('button', { name: 'Пізніше' }).click()
+})
 await step('дані зі старої теки PresentFlow перенесено', async () => {
   await page.getByText('Дані зі старої теки перенесено. Пісень: 2').waitFor()
   await page.getByRole('status').getByRole('button', { name: 'Закрити' }).click()
@@ -161,6 +171,34 @@ await step('очищення лишає фон, чорний і погасити
   assert.equal(await bg.locator('.bg > div').evaluate((e) => getComputedStyle(e).backgroundColor), 'rgb(244, 239, 228)')
   await page.keyboard.press('ArrowRight')
   await live().getByText('Боже великий').waitFor()
+})
+
+await step('«Висвітлити» повертає прибране, вибір ↑ ↓ не чіпає екран', async () => {
+  const button = page.getByRole('button', { name: /^Висвітлити/ })
+  await page.getByRole('button', { name: /^Прибрати/ }).first().click()
+  await live().waitFor({ state: 'detached' })
+  await button.click()
+  await live().getByText('Боже великий').waitFor()
+  await page.keyboard.press('ArrowDown')
+  await page.locator('.slide.picked').getByText('Світлом науки').waitFor()
+  await output.waitForTimeout(500)
+  await live().getByText('Боже великий').waitFor()
+  await page.keyboard.press('F5')
+  await live().getByText('Світлом науки').waitFor()
+})
+
+await step('режим «Рядки»: пошук за номером і словом', async () => {
+  await page.getByRole('radio', { name: 'Рядки' }).click()
+  const find = page.getByLabel('Номер або слово')
+  await find.fill('молимось')
+  await page.locator('.slide.picked').getByText('Молимось').waitFor()
+  await live().getByText('Світлом науки').waitFor()
+  await page.keyboard.press('Enter')
+  await live().getByText('Молимось').waitFor()
+  await find.fill('1')
+  await page.locator('.slide.picked').getByText('Боже великий').waitFor()
+  await shot(page, 'lines')
+  await page.getByRole('radio', { name: 'Слайди' }).click()
 })
 
 await step('чорний екран і очищення', async () => {
@@ -254,6 +292,22 @@ await step('медіа: зображення, відео, відео як фон
   assert.ok(await output.evaluate(() => window.__bg.isConnected), 'фон не має перезапускатися між куплетами')
 })
 
+await step('шрифт, жирність і тінь: видно в темі ще до показу', async () => {
+  await page.getByRole('button', { name: 'Теми' }).click()
+  const words = page.locator('.theme-form .words')
+  await page.getByLabel('Шрифт', { exact: true }).selectOption({ label: 'Literata із зарубками (вбудований)' })
+  await page.getByLabel(/Жирність/).fill('900')
+  await page.getByLabel(/Тінь: /).fill('0.6')
+  await page.getByLabel('Колір тіні').fill('#ff0000')
+  const css = await words.evaluate((e) => { const s = getComputedStyle(e); return [s.fontFamily, s.fontWeight, s.textShadow] })
+  assert.match(css[0], /Literata/)
+  assert.equal(css[1], '900')
+  assert.match(css[2], /rgb\(255, 0, 0\)/)
+  await shot(page, 'theme-font')
+  await page.getByRole('button', { name: 'Закрити' }).click()
+  await live().getByText('Twas grace').waitFor()
+})
+
 await step('таймер і повідомлення', async () => {
   await page.getByRole('button', { name: 'Таймер' }).click()
   await page.getByLabel('Показувати залі').check()
@@ -313,6 +367,124 @@ await step('план зберігається після перезапуску'
   await page.locator('.slide.in-range').first().waitFor()
   await page.keyboard.press('ArrowRight')
   await page.locator('.slide.live.in-range').waitFor()
+})
+
+await step('план: вставка між елементами, усі слайди, перехід пробілом', async () => {
+  const items = page.locator('.plan li')
+  const monitor = page.locator('.monitor [data-live-body]')
+  await items.first().locator('.row').click()
+  await page.getByRole('button', { name: 'Додати текст' }).click()
+  await page.getByLabel('Назва для плану').fill('Оголошення')
+  await page.getByLabel('Текст на екрані').fill('Збори о 18:00\n\nМолитва в середу')
+  await page.getByRole('button', { name: 'Зберегти' }).click()
+  await page.locator('.tab-body').getByRole('button', { name: 'Таймер' }).click()
+  await page.getByLabel('Назва для плану').fill('Перерва')
+  await page.getByLabel('Хвилини').fill('7')
+  await page.getByRole('button', { name: 'Зберегти' }).click()
+  assert.deepEqual(await items.locator('b').allInnerTexts(), ['Івана 3:16–17', 'Оголошення', 'Перерва', 'Довга пісня'])
+  await items.first().locator('.row').click()
+  await page.locator('.slide.in-range').first().click()
+  // Вірші плану закінчилися: пробіл веде далі, крізь таймер до пісні
+  for (let i = 0; i < 6 && !(await monitor.getByText('Збори о 18:00').count()); i++) {
+    await page.keyboard.press('Space')
+    await page.waitForTimeout(300)
+  }
+  await monitor.getByText('Збори о 18:00').waitFor()
+  await page.keyboard.press('Space')
+  await monitor.getByText('Молитва в середу').waitFor()
+  await page.keyboard.press('Space')
+  await page.locator('.monitor .screen-timer.big').getByText(/6:5|7:00/).waitFor()
+  await page.keyboard.press('Space')
+  await monitor.getByText('Дуже довгий').waitFor()
+  await page.locator('.monitor .screen-timer').waitFor({ state: 'detached' })
+  await page.keyboard.press('ArrowLeft')
+  await page.locator('.monitor .screen-timer.big').waitFor()
+  await page.keyboard.press('ArrowLeft')
+  await monitor.getByText('Молитва в середу').waitFor()
+  await page.getByRole('button', { name: 'Усі слайди плану' }).click()
+  await page.getByRole('heading', { name: 'Довга пісня' }).waitFor()
+  assert.equal(await page.locator('.grid .group').count(), 4)
+  await page.locator('.slide').getByText('Збори о 18:00').click()
+  await page.keyboard.press('Shift+ArrowRight')
+  await page.locator('.monitor .screen-timer.big').waitFor()
+  await shot(page, 'plan-all')
+  await page.keyboard.press('KeyC')
+  await page.locator('.monitor .screen-timer').waitFor({ state: 'detached' })
+})
+
+await step('презентація PPTX стає піснею, картинки стають слайдами', async () => {
+  const file = join(dir, 'Слава.pptx')
+  const slide = (text) => strToU8(`<p:sld><p:sp><a:p><a:r><a:t>${text}</a:t></a:r></a:p></p:sp></p:sld>`)
+  writeFileSync(file, zipSync({
+    'ppt/presentation.xml': strToU8('<p:presentation><p:sldId id="1" r:id="a"/><p:sldId id="2" r:id="b"/><p:sldId id="3" r:id="c"/></p:presentation>'),
+    'ppt/_rels/presentation.xml.rels': strToU8('<R><Relationship Id="a" Target="slides/slide1.xml"/><Relationship Id="b" Target="slides/slide2.xml"/><Relationship Id="c" Target="slides/slide3.xml"/></R>'),
+    'ppt/slides/slide1.xml': slide('Слава Богу'), 'ppt/slides/slide2.xml': slide('На висоті'), 'ppt/slides/slide3.xml': slide('І на землі мир')
+  }))
+  await page.getByRole('tab', { name: 'Пісні' }).click()
+  await pick(app, [file])
+  await page.getByRole('button', { name: 'Презентація' }).click()
+  assert.equal(await page.getByLabel('Назва').inputValue(), 'Слава')
+  await page.getByRole('button', { name: 'Зберегти' }).click()
+  await page.getByRole('heading', { name: 'Слава' }).waitFor()
+  assert.equal(await page.locator('.slide').count(), 3)
+  // PDF читає окремо завантажений модуль: перевіряємо, що він потрапив у збірку
+  await pick(app, [fileURLToPath(new URL('fixtures/slides.pdf', import.meta.url))])
+  await page.getByRole('button', { name: 'Презентація' }).click()
+  assert.equal(await page.locator('dialog textarea').inputValue(), 'Боже великий, єдиний,\nНам Україну храни\n\nСвітлом науки і знання')
+  await page.getByRole('button', { name: 'Скасувати' }).click()
+  await page.getByRole('tab', { name: 'Слайди' }).click()
+  await pick(app, [join(dir, 'фото.png')])
+  await page.getByRole('button', { name: 'Додати картинку' }).click()
+  await page.getByRole('button', { name: '1: показати' }).click()
+  await page.waitForFunction(() => document.querySelector('.monitor [data-live-bg] img')?.naturalWidth === 1280)
+})
+
+await step('повний текст пісні розбивається сам', async () => {
+  await page.getByRole('tab', { name: 'Пісні' }).click()
+  await page.getByRole('button', { name: 'Нова пісня' }).click()
+  await page.getByLabel('Назва').fill('Ціла пісня')
+  await page.locator('dialog textarea').evaluate((el) => {
+    const data = new DataTransfer()
+    data.setData('text/plain', 'Куплет 1\nПерший рядок\n\nПриспів\nСлава Йому\n\nКуплет 2\nДругий рядок\n\nПриспів\nСлава Йому')
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+  })
+  assert.equal(await page.locator('dialog textarea').inputValue(), '[Куплет 1]\nПерший рядок\n\n[Приспів]\nСлава Йому\n\n[Куплет 2]\nДругий рядок\n\n[Приспів]')
+  await page.getByRole('button', { name: 'Зберегти' }).click()
+  assert.equal(await page.locator('.slide').count(), 4)
+})
+
+await step('запис звуку: файл правильної тривалості', async () => {
+  const rec = join(dir, 'записи')
+  mkdirSync(rec)
+  await pick(app, [rec])
+  await openSettings('Аудіо')
+  await page.getByRole('button', { name: 'Вибрати теку для записів' }).click()
+  await page.getByText(rec).waitFor()
+  await page.getByLabel('Чути всі канали').check()
+  await page.getByRole('button', { name: 'Перевірити звук' }).click()
+  await page.getByText(/Каналів від пристрою: \d/).waitFor()
+  await shot(page, 'settings-audio')
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Записувати' }).click()
+  await page.getByText(/Запис 0:0/).waitFor()
+  const from = Date.now()
+  await page.waitForTimeout(2500)
+  await page.locator('button.record').click()
+  await page.getByText('Запис збережено').waitFor()
+  const took = (Date.now() - from) / 1000
+  const [name] = readdirSync(rec)
+  const wav = readFileSync(join(rec, name))
+  const seconds = wav.readUInt32LE(40) / wav.readUInt32LE(28)
+  assert.equal(wav.length, wav.readUInt32LE(40) + 44)
+  assert.ok(seconds > 2 && seconds < took + 1, `${seconds} с за ${took} с`)
+  assert.ok(wav.subarray(44).some((b) => b !== 0), 'запис не має бути тишею')
+  // Відтворюється: Chromium декодує файл і бачить ту саму тривалість
+  const decoded = await page.evaluate(async (b64) => {
+    const data = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer
+    return (await new OfflineAudioContext(2, 1, 48000).decodeAudioData(data)).duration
+  }, wav.toString('base64'))
+  assert.ok(Math.abs(decoded - seconds) < 0.01)
+  await page.getByRole('status').getByRole('button', { name: 'Закрити' }).click()
 })
 
 await step('імпорт .txt, теки з модулями та помилка в перекладі', async () => {
@@ -490,8 +662,8 @@ await step('перемикання мови інтерфейсу', async () => {
   await page.getByRole('button', { name: 'Налаштування', exact: true }).click()
   await page.getByRole('radio', { name: 'English' }).click()
   await page.getByRole('heading', { name: 'Settings' }).waitFor()
-  const cyrillic = async (where) => (await page.locator(where).innerText()).match(/[^\n]*[а-яіїєґ][^\n]*/gi)?.filter((l) => !/Українська|Світло|“Наступний слайд”|ПСАЛМОСПІВИ|Нова тема|Огієнко|Друга база/.test(l)) ?? []
-  for (const tab of ['Slides', 'Bible', 'Songs', 'Screens', 'Listening', 'Keys', 'Data', 'General']) {
+  const cyrillic = async (where) => (await page.locator(where).innerText()).match(/[^\n]*[а-яіїєґ][^\n]*/gi)?.filter((l) => !/Українська|Світло|“Наступний слайд”|ПСАЛМОСПІВИ|Нова тема|Огієнко|Друга база|svitlo-e2e/.test(l)) ?? []
+  for (const tab of ['Slides', 'Bible', 'Songs', 'Screens', 'Listening', 'Audio', 'Keys', 'Data', 'General']) {
     await section(tab)
     assert.deepEqual(await cyrillic('dialog'), [], tab)
   }
@@ -542,6 +714,43 @@ await step('призначення клавіш', async () => {
   await page.getByRole('button', { name: 'Повернути всі типові' }).click()
   await row('black').locator('.keycap').nth(1).waitFor({ state: 'detached' })
   assert.equal(await row('clear').locator('.keycap').count(), 2)
+  await page.keyboard.press('Escape')
+})
+
+await step('власні клавіші: тема, приспів, експорт та імпорт', async () => {
+  const file = join(dir, 'keys.json')
+  const own = async (kind, target, press) => {
+    await page.getByLabel('Що відкривати клавішею').selectOption({ label: kind })
+    await page.getByLabel('Призначити клавішу для').selectOption({ label: target })
+    await page.getByText('Натисніть клавішу').waitFor()
+    await page.keyboard.press(press)
+    await page.getByText('Натисніть клавішу').waitFor({ state: 'detached' })
+  }
+  await openSettings('Клавіші')
+  await own('Тема', 'Сторінка', 'F9')
+  await own('Частина пісні', 'Приспів', 'KeyQ')
+  await shot(page, 'keys-own')
+  await app.evaluate(({ dialog }, filePath) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath })
+  }, file)
+  await page.getByRole('button', { name: 'Експортувати клавіші' }).click()
+  await page.getByText('Клавіші збережено').waitFor()
+  await page.getByRole('button', { name: 'Повернути всі типові' }).click()
+  await page.locator('[data-action="theme:page"]').waitFor({ state: 'detached' })
+  await pick(app, [file])
+  await page.getByRole('button', { name: 'Імпортувати клавіші' }).click()
+  await page.locator('[data-action="theme:page"]').getByText('F9').waitFor()
+  await page.keyboard.press('Escape')
+  await page.getByRole('tab', { name: 'Пісні' }).click()
+  await page.getByLabel('Пошук пісень').fill('Ціла пісня')
+  await page.locator('.list li').first().click()
+  await page.getByRole('heading', { name: 'Ціла пісня' }).click()
+  await page.keyboard.press('KeyQ')
+  await page.locator('.monitor [data-live-body]').getByText('Слава Йому').waitFor()
+  await page.keyboard.press('F9')
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.monitor [data-live-body] .slide-text')).color === 'rgb(42, 35, 32)')
+  await openSettings('Клавіші')
+  await page.getByRole('button', { name: 'Повернути всі типові' }).click()
   await page.keyboard.press('Escape')
 })
 
@@ -655,6 +864,21 @@ await step('слухання: посилання, цитати, режими, к
   await card('1 Коринтян 11:29').waitFor({ state: 'detached' })
   await monitor.getByText('Вірш 16 про любов').waitFor()
   await shot(page, 'detections')
+
+  // Названий переклад: те саме місце, але іншим перекладом
+  say('А в Куліша читаємо так')
+  await page.waitForTimeout(400)
+  say('Івана 3:14 у Куліша')
+  await card('Івана 3:14').getByText('Куліш').waitFor()
+
+  // Пісні за почутими словами: окрема вкладка
+  await settings(() => page.getByLabel(/Пропонувати пісні/).check())
+  say('боже великий єдиний нам україну храни')
+  await page.getByRole('radio', { name: /^Пісні \(1\)/ }).click()
+  await card('Боже великий').waitFor()
+  await shot(page, 'detections-songs')
+  await page.getByRole('radio', { name: /^Вірші/ }).click()
+  await settings(() => page.getByLabel(/Пропонувати пісні/).uncheck())
 
   // Auto-show: із Safe Mode лише пропонує, без нього показує назване місце
   await settings(async () => {

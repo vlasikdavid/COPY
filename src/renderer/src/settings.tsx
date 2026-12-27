@@ -1,23 +1,25 @@
-import { AppWindow, BookOpen, Database, FolderInput, FolderOpen, Keyboard, Mic, MonitorUp, Music, Plus, Presentation, RotateCcw, SlidersHorizontal, Trash2, X } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { AppWindow, AudioLines, BookOpen, Database, Download, FolderInput, FolderOpen, Keyboard, Mic, MonitorUp, Music, Plus, Presentation, RotateCcw, SlidersHorizontal, Trash2, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { defaultSettings } from '../../shared/defaults'
 import { getLang, t } from '../../shared/i18n'
-import { ACTIONS, assign, bindings, comboOf, formatCombo, isReserved, resetAction, unassign, type ActionId } from '../../shared/keys'
+import { ACTIONS, assign, comboOf, customTargets, formatCombo, isReserved, isTarget, keysOf, resetAction, TARGETS, unassign, type ActionId, type TargetKind } from '../../shared/keys'
 import { detectLanguage } from '../../shared/language'
-import type { Library, LiveState, Settings, SlideLayout, Song, Transition, TranslationInfo } from '../../shared/types'
-import { themeFor, themeName } from './deck'
+import type { Library, LiveState, OfflineModel, Settings, SlideLayout, Song, Transition, TranslationInfo } from '../../shared/types'
+import { normalize } from '../../shared/text'
+import { planTitle, themeFor, themeName } from './deck'
 import { langName } from './dialogs'
 import { captureAudio } from './listening'
 import { LiveView } from './slides'
+import { TextStyle } from './textstyle'
 import { Check, Field, Modal, Segmented } from './ui'
 
-export type Section = 'general' | 'slides' | 'bible' | 'songs' | 'screens' | 'speech' | 'keys' | 'data'
+export type Section = 'general' | 'slides' | 'bible' | 'songs' | 'screens' | 'speech' | 'audio' | 'keys' | 'data'
 type Set = (p: Partial<Settings>) => void
 
 const MAC = navigator.userAgent.includes('Mac')
 const combo = (c: string): string => formatCombo(c, MAC, t('keys.space'))
 export const shortcut = (s: Settings, id: ActionId): string => {
-  const first = bindings(s.keys)[id][0]
+  const first = keysOf(s.keys, id)[0]
   return first ? combo(first) : ''
 }
 
@@ -28,6 +30,7 @@ const sections = (): [Section, string, typeof Mic][] => [
   ['songs', t('main.songs'), Music],
   ['screens', t('main.screens'), MonitorUp],
   ['speech', t('set.speech'), Mic],
+  ['audio', t('set.audio'), AudioLines],
   ['keys', t('dialogs.tabKeys'), Keyboard],
   ['data', t('set.data'), Database]
 ]
@@ -57,12 +60,13 @@ export function SettingsDialog({ lib, save, section, setSection, translations, i
         </nav>
         <div className="settings-body">
           {section === 'general' && <General s={s} set={set} />}
-          {section === 'slides' && <Slides lib={lib} set={set} />}
+          {section === 'slides' && <Slides lib={lib} save={save} set={set} />}
           {section === 'bible' && <Bible s={s} set={set} translations={translations} manage={openTranslations} />}
           {section === 'songs' && <Songs lib={lib} save={save} set={set} />}
           {section === 'screens' && <Screens s={s} set={set} openOutputs={openOutputs} />}
-          {section === 'speech' && <Speech s={s} set={set} />}
-          {section === 'keys' && <Keys s={s} set={set} />}
+          {section === 'speech' && <Speech s={s} set={set} fail={fail} />}
+          {section === 'audio' && <Audio s={s} set={set} fail={fail} />}
+          {section === 'keys' && <Keys lib={lib} set={set} fail={fail} />}
           {section === 'data' && <Data importFolder={importFolder} onRestored={onRestored} fail={fail} />}
         </div>
       </div>
@@ -83,15 +87,17 @@ function General({ s, set }: { s: Settings; set: Set }) {
   )
 }
 
-function Slides({ lib, set }: { lib: Library; set: Set }) {
+function Slides({ lib, save, set }: { lib: Library; save: (p: Partial<Library>) => void; set: Set }) {
   const s = lib.settings
+  const [target, setTarget] = useState<'songThemeId' | 'bibleThemeId'>('songThemeId')
+  const theme = lib.themes.find((x) => x.id === s[target]) ?? lib.themes[0]
   const [n, setN] = useState(0)
   const layout = (p: Partial<SlideLayout>): void => set({ layout: { ...s.layout, ...p } })
   const live: LiveState = {
     key: String(n), next: null, backdrop: null, black: false, blackout: false, alert: null, stage: s.stage, layout: s.layout,
     timer: { kind: 'countdown', durationMs: 0, until: '', overrun: false, onScreen: false, running: false, accumulatedMs: 0, startedAt: 0, targetAt: 0 },
     transition: s.transition, transitionMs: s.transitionMs,
-    slide: { type: 'text', text: t(n % 2 ? 'set.sample2' : 'set.sample1'), footer: '', theme: themeFor(lib, null, s.songThemeId) }
+    slide: { type: 'text', text: t(n % 2 ? 'set.sample2' : 'set.sample1'), footer: '', theme: themeFor(lib, null, s[target]) }
   }
   return (
     <>
@@ -99,6 +105,10 @@ function Slides({ lib, set }: { lib: Library; set: Set }) {
         <div className="thumb big"><LiveView live={live} sound={false} /></div>
         <button onClick={() => setN(n + 1)}>{t('set.preview')}</button>
       </div>
+      <h3>{t('style.title')}</h3>
+      <Segmented label={t('style.title')} value={target} onChange={setTarget} options={[['songThemeId', t('main.songs')], ['bibleThemeId', t('main.bible')]]} />
+      <p className="hint">{t('style.hint', { p0: themeName(theme) })}</p>
+      <TextStyle theme={theme} set={(p) => save({ themes: lib.themes.map((x) => (x.id === theme.id ? { ...x, ...p } : x)) })} />
       <h3>{t('dialogs.slideTransition')}</h3>
       <div className="choices" role="radiogroup" aria-label={t('dialogs.transition')}>
         {([
@@ -139,7 +149,7 @@ function Bible({ s, set, translations, manage }: { s: Settings; set: Set; transl
               disabled={x.id === s.translation || x.id === s.secondTranslation}
               onChange={(on) => set({ hiddenTranslations: on ? s.hiddenTranslations.filter((id) => id !== x.id) : [...s.hiddenTranslations, x.id] })}
             />
-            <small>{langName(x.lang)}</small>
+            <small>{[langName(x.lang), x.custom && x.source].filter(Boolean).join(' · ')}</small>
           </li>
         ))}
       </ul>
@@ -172,7 +182,7 @@ function Songs({ lib, save, set }: { lib: Library; save: (p: Partial<Library>) =
   return (
     <>
       <Field label={s.maxLines ? t('dialogs.songLinesPerSlideAt', { p0: s.maxLines }) : t('dialogs.songLinesPerSlideNo')}>
-        <input type="range" min={0} max={14} value={s.maxLines} onChange={(e) => set({ maxLines: Number(e.target.value) === 1 ? 2 : Number(e.target.value) })} />
+        <input type="range" min={0} max={14} value={s.maxLines} onChange={(e) => set({ maxLines: Number(e.target.value) })} />
       </Field>
       <Check label={t('set.credits')} checked={s.songCredits} onChange={(songCredits) => set({ songCredits })} />
       <h3>{t('set.songbooks')}</h3>
@@ -218,12 +228,10 @@ function Screens({ s, set, openOutputs }: { s: Settings; set: Set; openOutputs: 
   )
 }
 
-function Speech({ s, set }: { s: Settings; set: Set }) {
-  const [hasKey, setHasKey] = useState<boolean | null>(null)
-  const [key, setKey] = useState('')
-  const [note, setNote] = useState('')
+function Audio({ s, set, fail }: { s: Settings; set: Set; fail: (e: unknown) => void }) {
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([])
   const [level, setLevel] = useState<number | null>(null)
+  const [channels, setChannels] = useState(0)
   const [testError, setTestError] = useState('')
   const test = useRef<(() => void) | null>(null)
 
@@ -237,7 +245,8 @@ function Speech({ s, set }: { s: Settings; set: Set }) {
     setLevel(0)
     try {
       let timer: ReturnType<typeof setTimeout>
-      const stop = await captureAudio(s, (m) => setLevel(m.level), stopTest)
+      const { stop, channels } = await captureAudio(s, (m) => setLevel(m.level), stopTest)
+      setChannels(channels)
       test.current = () => {
         clearTimeout(timer)
         stop()
@@ -249,7 +258,6 @@ function Speech({ s, set }: { s: Settings; set: Set }) {
     }
   }
   useEffect(() => {
-    void window.svitlo.hasSpeechKey().then(setHasKey)
     const list = (): void => void navigator.mediaDevices.enumerateDevices().then((d) => setDevices(d.filter((x) => x.kind === 'audioinput' && x.deviceId !== 'default')))
     list()
     navigator.mediaDevices.addEventListener('devicechange', list)
@@ -259,27 +267,11 @@ function Speech({ s, set }: { s: Settings; set: Set }) {
     }
   }, [])
   // Нові параметри звуку почнуть діяти з наступної перевірки, стара показувала б не те.
-  useEffect(stopTest, [s.speechDevice, s.speechNoise, s.speechGain])
+  useEffect(stopTest, [s.speechDevice, s.speechNoise, s.speechGain, s.allChannels])
 
-  const store = async (value: string): Promise<void> => {
-    const { stored } = await window.svitlo.setSpeechKey(value)
-    setHasKey(!!value)
-    setKey('')
-    setNote(value ? (stored ? t('dialogs.theKeyIsSavedIn') : t('dialogs.thisSystemDoesNotSupport')) : '')
-  }
   return (
     <>
-      <h3>{t('det.mode')}</h3>
-      <Segmented label={t('det.mode')} value={s.speechMode} onChange={(speechMode) => set({ speechMode })} options={[['off', t('det.modeOff')], ['suggest', t('det.modeSuggest')], ['auto', t('det.modeAuto')]]} />
-      <p className="hint">{t(({ off: 'det.modeOffHint', suggest: 'det.modeSuggestHint', auto: 'det.modeAutoHint' } as const)[s.speechMode])}</p>
-      {s.speechMode === 'auto' && (
-        <Field label={t('set.confidence', { p0: Math.round(s.speechConfidence * 100) })}><input type="range" min={0.8} max={0.97} step={0.01} value={s.speechConfidence} onChange={(e) => set({ speechConfidence: Number(e.target.value) })} /></Field>
-      )}
-      <Check label={t('det.quotes')} disabled={s.speechMode === 'off'} checked={s.quoteSuggest} onChange={(quoteSuggest) => set({ quoteSuggest })} />
-      <Check label={t('det.hold')} disabled={s.speechMode === 'off'} checked={s.holdDuringSong} onChange={(holdDuringSong) => set({ holdDuringSong })} />
-      <Check label={t('set.voice')} checked={s.voiceCommands} onChange={(voiceCommands) => set({ voiceCommands })} />
-      <p className="hint">{t('set.voiceHint')}</p>
-      <h3>{t('dialogs.sound')}</h3>
+      <h3>{t('audio.input')}</h3>
       <Field label={t('dialogs.sourceMixerOrMicrophone')}>
         <select value={s.speechDevice} onChange={(e) => set({ speechDevice: e.target.value })}>
           <option value="">{t('dialogs.systemDefault')}</option>
@@ -287,10 +279,43 @@ function Speech({ s, set }: { s: Settings; set: Set }) {
         </select>
       </Field>
       <Field label={t('set.gain', { p0: Math.round(s.speechGain * 100) })}><input type="range" min={0.2} max={4} step={0.1} value={s.speechGain} onChange={(e) => set({ speechGain: Number(e.target.value) })} /></Field>
-      <Check label={t('dialogs.reduceNoiseForALaptop')} checked={s.speechNoise} onChange={(speechNoise) => set({ speechNoise })} />
+      <Check label={t('dialogs.reduceNoiseForALaptop')} disabled={s.allChannels} checked={s.speechNoise} onChange={(speechNoise) => set({ speechNoise })} />
+      <Check label={t('audio.allChannels')} checked={s.allChannels} onChange={(allChannels) => set({ allChannels })} />
+      <p className="hint">{t('audio.allChannelsHint')}</p>
       <div className="tools"><button onClick={() => (level === null ? void startTest() : stopTest())}><Mic size={16} />{level === null ? t('set.test') : t('set.testStop')}</button></div>
       {level !== null && <div className="level" role="meter" aria-label={t('listening.soundLevel')} aria-valuenow={Math.round(level * 100)}><span style={{ width: `${Math.min(100, Math.sqrt(level) * 160)}%` }} /></div>}
+      {level !== null && channels > 0 && <p className="hint">{t('audio.channels', { p0: channels })}</p>}
       {testError ? <p className="speech-error" role="alert">{testError}</p> : <p className="hint">{t('set.testHint')}</p>}
+      <h3>{t('audio.recording')}</h3>
+      <div className="tools">
+        <button onClick={() => window.svitlo.chooseRecordDir().then((recordDir) => recordDir && set({ recordDir }), fail)}><FolderOpen size={16} />{t('audio.folder')}</button>
+        <span className="path">{s.recordDir || t('audio.noFolder')}</span>
+      </div>
+      <p className="hint">{t('audio.hint')}</p>
+    </>
+  )
+}
+
+function Speech({ s, set, fail }: { s: Settings; set: Set; fail: (e: unknown) => void }) {
+  const [hasKey, setHasKey] = useState<boolean | null>(null)
+  const [key, setKey] = useState('')
+  const [note, setNote] = useState('')
+  const [model, setModel] = useState<OfflineModel | null>(null)
+  useEffect(() => {
+    void window.svitlo.hasSpeechKey().then(setHasKey)
+    void window.svitlo.offlineModel().then(setModel)
+    return window.svitlo.onOffline(setModel)
+  }, [])
+  const install = (source: 'download' | 'file'): void => void window.svitlo.installOffline(source).then(setModel, fail)
+
+  const store = async (value: string): Promise<void> => {
+    const { stored } = await window.svitlo.setSpeechKey(value)
+    setHasKey(!!value)
+    setKey('')
+    setNote(value ? (stored ? t('dialogs.theKeyIsSavedIn') : t('dialogs.thisSystemDoesNotSupport')) : '')
+  }
+  const keyForm = (
+    <>
       <h3>{t('dialogs.deepgramKey')}</h3>
       {hasKey ? (
         <div className="tools"><span>{t('dialogs.keyAdded')}</span><button className="danger" onClick={() => void store('')}>{t('dialogs.deleteKey')}</button></div>
@@ -304,13 +329,75 @@ function Speech({ s, set }: { s: Settings; set: Set }) {
       <p className="hint">{t('dialogs.createAKeyAtConsole')}</p>
     </>
   )
+  return (
+    <>
+      <h3>{t('speech.engine')}</h3>
+      <Segmented label={t('speech.engine')} value={s.speechEngine} onChange={(speechEngine) => set({ speechEngine })} options={[['deepgram', t('speech.engineDeepgram')], ['vosk', t('speech.engineVosk')]]} />
+      {s.speechEngine === 'vosk' ? (
+        <>
+          <p className="hint">{t(model?.supported === false ? 'offline.unsupported' : 'offline.hint')}</p>
+          {model?.progress != null ? (
+            <div><progress value={model.progress} aria-label={t('offline.loading', { p0: Math.round(model.progress * 100) })} /> <span>{t('offline.loading', { p0: Math.round(model.progress * 100) })}</span></div>
+          ) : model?.installed ? (
+            <div className="tools"><span>{t('offline.ready')}</span><button className="danger" onClick={() => void window.svitlo.removeOffline().then(setModel, fail)}>{t('offline.remove')}</button></div>
+          ) : (
+            <div className="tools">
+              <button className="primary" disabled={!model?.supported} onClick={() => install('download')}><Download size={16} />{t('offline.download')}</button>
+              <button disabled={!model?.supported} onClick={() => install('file')}>{t('offline.fromFile')}</button>
+            </div>
+          )}
+        </>
+      ) : keyForm}
+      <h3>{t('det.mode')}</h3>
+      <Segmented label={t('det.mode')} value={s.speechMode} onChange={(speechMode) => set({ speechMode })} options={[['off', t('det.modeOff')], ['suggest', t('det.modeSuggest')], ['auto', t('det.modeAuto')]]} />
+      <p className="hint">{t(({ off: 'det.modeOffHint', suggest: 'det.modeSuggestHint', auto: 'det.modeAutoHint' } as const)[s.speechMode])}</p>
+      {s.speechMode === 'auto' && (
+        <Field label={t('set.confidence', { p0: Math.round(s.speechConfidence * 100) })}><input type="range" min={0.8} max={0.97} step={0.01} value={s.speechConfidence} onChange={(e) => set({ speechConfidence: Number(e.target.value) })} /></Field>
+      )}
+      <Check label={t('det.quotes')} disabled={s.speechMode === 'off'} checked={s.quoteSuggest} onChange={(quoteSuggest) => set({ quoteSuggest })} />
+      <Check label={t('det.songSuggest')} disabled={s.speechMode === 'off'} checked={s.songSuggest} onChange={(songSuggest) => set({ songSuggest })} />
+      <Check label={t('det.hold')} disabled={s.speechMode === 'off'} checked={s.holdDuringSong} onChange={(holdDuringSong) => set({ holdDuringSong })} />
+      <Check label={t('set.voice')} checked={s.voiceCommands} onChange={(voiceCommands) => set({ voiceCommands })} />
+      <p className="hint">{t('set.voiceHint')}</p>
+    </>
+  )
 }
 
-function Keys({ s, set }: { s: Settings; set: Set }) {
-  const [recording, setRecording] = useState<ActionId | null>(null)
+/** Чому можна призначити власну клавішу. Другий елемент: назва для списку. */
+function targetsOf(lib: Library, kind: TargetKind): [string, string][] {
+  switch (kind) {
+    case 'theme': return lib.themes.map((x) => [x.id, themeName(x)])
+    case 'part': return [['chorus', t('keys.chorus')], ...Array.from({ length: 9 }, (_, i): [string, string] => [String(i + 1), t('keys.verse', { p0: i + 1 })])]
+    case 'plan': return lib.plan.map((x, i) => [x.id, `${i + 1}. ${planTitle(lib, x)}`])
+    case 'song': return lib.songs.map((x) => [x.id, `${x.number ? `${x.number}. ` : ''}${x.title}`])
+    case 'deck': return lib.decks.map((x) => [x.id, x.title])
+    case 'media': return lib.media.map((x) => [x.id, x.name])
+    case 'timer': return [1, 2, 3, 5, 10, 15, 20, 30, 45, 60].map((m) => [String(m), t('keys.minutes', { p0: m })])
+    case 'alert': return lib.settings.savedAlerts.map((x) => [x.text, x.text])
+  }
+}
+const kindName = (kind: TargetKind): string => t(({ theme: 'dialogs.theme', part: 'keys.part', plan: 'keys.planItem', song: 'library.song', deck: 'main.slides', media: 'main.media', timer: 'main.timer', alert: 'main.message' } as const)[kind])
+
+function Keys({ lib, set, fail }: { lib: Library; set: Set; fail: (e: unknown) => void }) {
+  const s = lib.settings
+  const [kind, setKind] = useState<TargetKind>('theme')
+  const [query, setQuery] = useState('')
+  const [recording, setRecording] = useState<string | null>(null)
   const [note, setNote] = useState('')
-  const all = bindings(s.keys)
-  const label = (id: ActionId): string => t(ACTIONS.find((a) => a.id === id)!.label)
+  const label = (id: string): string => {
+    const action = ACTIONS.find((a) => a.id === id)
+    if (action) return t(action.label)
+    const k = id.slice(0, id.indexOf(':')) as TargetKind
+    return `${kindName(k)}: ${targetsOf(lib, k).find(([x]) => x === id.slice(k.length + 1))?.[1] ?? t('keys.gone')}`
+  }
+  // Пісень тисячі: у списку лише знайдені.
+  const options = targetsOf(lib, kind).filter(([, name]) => !query.trim() || normalize(name).includes(normalize(query))).slice(0, 100)
+  const exportKeys = (): void => void window.svitlo.exportKeys(s.keys).then((p) => p && setNote(t('keys.exported', { p0: p })), fail)
+  const importKeys = (): void => void window.svitlo.importKeys().then((keys) => {
+    if (!keys) return
+    set({ keys })
+    setNote(t('keys.imported'))
+  }, fail)
 
   useEffect(() => {
     if (!recording) return
@@ -340,6 +427,26 @@ function Keys({ s, set }: { s: Settings; set: Set }) {
     }
   }, [recording, s.keys])
 
+  const row = (id: string): ReactNode => (
+    <li key={id} data-action={id}>
+      <span>{label(id)}</span>
+      <div>
+        {keysOf(s.keys, id).map((c) => (
+          <span key={c} className="keycap">
+            {combo(c)}
+            <button aria-label={t('keys.remove', { p0: combo(c), p1: label(id) })} onClick={() => set({ keys: unassign(s.keys, id, c) })}><X size={12} /></button>
+          </span>
+        ))}
+        {!keysOf(s.keys, id).length && recording !== id && <span className="muted">{t('keys.none')}</span>}
+        {recording === id ? (
+          <button className="recording" onClick={() => setRecording(null)}>{t('keys.press')}</button>
+        ) : (
+          <button className="icon" aria-label={`${t('keys.add')}: ${label(id)}`} title={t('keys.add')} onClick={(e) => { e.currentTarget.blur(); setNote(''); setRecording(id) }}><Plus size={15} /></button>
+        )}
+        {isTarget(id) ? <button className="icon" aria-label={t('keys.forget', { p0: label(id) })} onClick={() => set({ keys: Object.fromEntries(Object.entries(s.keys).filter(([k]) => k !== id)) })}><Trash2 size={14} /></button> : <button className="icon" disabled={!s.keys[id]} aria-label={t('keys.reset', { p0: label(id) })} title={t('keys.reset', { p0: label(id) })} onClick={() => set({ keys: resetAction(s.keys, id as ActionId) })}><RotateCcw size={14} /></button>}
+      </div>
+    </li>
+  )
   const groups = [['show', t('keys.groupShow')], ['open', t('keys.groupOpen')], ['live', t('keys.groupLive')]] as const
   return (
     <>
@@ -349,31 +456,26 @@ function Keys({ s, set }: { s: Settings; set: Set }) {
         <div key={g}>
           <h3>{title}</h3>
           <ul className="key-list">
-            {ACTIONS.filter((a) => a.group === g).map((a) => (
-              <li key={a.id} data-action={a.id}>
-                <span>{t(a.label)}</span>
-                <div>
-                  {all[a.id].map((c) => (
-                    <span key={c} className="keycap">
-                      {combo(c)}
-                      <button aria-label={t('keys.remove', { p0: combo(c), p1: t(a.label) })} onClick={() => set({ keys: unassign(s.keys, a.id, c) })}><X size={12} /></button>
-                    </span>
-                  ))}
-                  {!all[a.id].length && recording !== a.id && <span className="muted">{t('keys.none')}</span>}
-                  {recording === a.id ? (
-                    <button className="recording" onClick={() => setRecording(null)}>{t('keys.press')}</button>
-                  ) : (
-                    <button className="icon" aria-label={`${t('keys.add')}: ${t(a.label)}`} title={t('keys.add')} onClick={(e) => { e.currentTarget.blur(); setNote(''); setRecording(a.id) }}><Plus size={15} /></button>
-                  )}
-                  <button className="icon" disabled={!s.keys[a.id]} aria-label={t('keys.reset', { p0: t(a.label) })} title={t('keys.reset', { p0: t(a.label) })} onClick={() => set({ keys: resetAction(s.keys, a.id) })}><RotateCcw size={14} /></button>
-                </div>
-              </li>
-            ))}
+            {ACTIONS.filter((a) => a.group === g).map((a) => row(a.id))}
           </ul>
         </div>
       ))}
+      <h3>{t('keys.groupOwn')}</h3>
+      <ul className="key-list">{[...new Set([...customTargets(s.keys), ...(recording && isTarget(recording) ? [recording] : [])])].map(row)}</ul>
+      <div className="own-keys">
+        <select aria-label={t('keys.ownKind')} value={kind} onChange={(e) => { setKind(e.target.value as TargetKind); setQuery('') }}>
+          {TARGETS.map((k) => <option key={k} value={k}>{kindName(k)}</option>)}
+        </select>
+        {kind === 'song' && <input type="search" aria-label={t('library.searchSongs')} placeholder={t('library.searchSongs')} value={query} onChange={(e) => setQuery(e.target.value)} />}
+        <select aria-label={t('keys.ownTarget')} value="" disabled={!options.length} onChange={(e) => { e.currentTarget.blur(); setNote(''); setRecording(`${kind}:${e.target.value}`) }}>
+          <option value="">{t(options.length ? 'keys.ownChoose' : 'keys.ownEmpty')}</option>
+          {options.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+        </select>
+      </div>
       <Check label={t('keys.digits')} checked={s.digits} onChange={(digits) => set({ digits })} />
       <div className="tools">
+        <button onClick={exportKeys}>{t('keys.export')}</button>
+        <button onClick={importKeys}>{t('keys.import')}</button>
         <button disabled={!Object.keys(s.keys).length} onClick={async () => (await window.svitlo.confirm(t('keys.resetAllAsk'), t('dialogs.reset'))) && set({ keys: defaultSettings.keys })}>{t('keys.resetAll')}</button>
       </div>
     </>

@@ -1,11 +1,12 @@
 import { onLangChange, setLang, t } from '../shared/i18n'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { basename, extname, join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, safeStorage, session, shell, systemPreferences } from 'electron'
 import { isWanted, isWantedBook } from '../shared/catalog'
 import { defaultSettings, emptyLive } from '../shared/defaults'
-import type { BibleFile, ImportedSong, ImportResult, ImportScan, Library, LiveState, MediaItem, OutputRole, ScannedBible, TranslationInfo } from '../shared/types'
+import type { BibleFile, ImportedSong, ImportResult, ImportScan, Library, LiveState, MediaItem, OutputRole, Presentation, ScannedBible, SpeechEvent, TranslationInfo } from '../shared/types'
+import { parseKeyFile, type KeyMap } from '../shared/keys'
 import { mergeSongs } from '../shared/songs'
 import { readBackup, restoreBibles, writeBackup } from './backup'
 import { Bibles, describe } from './bibles'
@@ -14,7 +15,11 @@ import { importFile, MEDIA_EXTENSIONS, removeFile, serve } from './media'
 import { migrate } from './migrate'
 import { ObsServer } from './obs'
 import { Outputs } from './outputs'
-import { Speech } from './speech'
+import { HeardSongs } from './heard-songs'
+import { readPresentation } from './import/presentation'
+import { OfflineModels, OfflineSpeech } from './offline'
+import { Recorder } from './recorder'
+import { Speech, type SpeechEngine } from './speech'
 import { Store } from './store'
 
 protocol.registerSchemesAsPrivileged([
@@ -110,6 +115,8 @@ function start(): void {
   // Єдиний дозвіл: звук для вікна оператора, щоб слухати проповідь.
   session.defaultSession.setPermissionRequestHandler((wc, permission, cb, details) => {
     const types = (details as Electron.MediaAccessPermissionRequest).mediaTypes ?? []
+    // Список шрифтів комп'ютера потрібен для вибору шрифту в темі.
+    if ((permission as string) === 'local-fonts') return cb(wc === operator?.webContents)
     cb(permission === 'media' && wc === operator?.webContents && types.every((t) => t === 'audio'))
   })
 
@@ -121,11 +128,17 @@ function start(): void {
   } catch (e) {
     console.error('Не вдалося розшифрувати ключ', e)
   }
-  const speech = new Speech(
-    () => speechKey,
-    (e) => operator?.webContents.send('speech', e),
-    process.env.SVITLO_SPEECH_URL
+  const say = (e: SpeechEvent): void => operator?.webContents.send('speech', e)
+  const online = new Speech(() => speechKey, say, process.env.SVITLO_SPEECH_URL)
+  const models = new OfflineModels(
+    join(userData, 'vosk'),
+    app.isPackaged ? join(process.resourcesPath, 'vosk') : join(app.getAppPath(), 'vendor/vosk', { darwin: 'mac', win32: 'win' }[process.platform as string] ?? 'linux'),
+    (m) => operator?.webContents.send('offline', m)
   )
+  const offline = new OfflineSpeech(models, join(__dirname, 'vosk-worker.js'), say)
+  let speech: SpeechEngine = online
+  const recorder = new Recorder()
+  const heardSongs = new HeardSongs()
   ipcMain.handle('speech:has-key', () => !!speechKey)
   ipcMain.handle('speech:set-key', (_e, key: string) => {
     speechKey = String(key).trim() || null
@@ -136,16 +149,94 @@ function start(): void {
     rmSync(keyFile, { force: true })
     return { stored: false }
   })
-  ipcMain.handle('speech:start', async () => {
+  const allowMicrophone = async (): Promise<void> => {
     const fake = app.commandLine.hasSwitch('use-fake-device-for-media-stream')
     if (process.platform === 'darwin' && !fake && !(await systemPreferences.askForMediaAccess('microphone'))) {
       throw new Error(t('app.macosDoesNotAllowListening'))
     }
+  }
+  ipcMain.handle('speech:start', async () => {
+    await allowMicrophone()
     if (store.data.settings.quoteSuggest) void bibles.warmQuotes().catch(console.error)
+    speech.stop()
+    speech = store.data.settings.speechEngine === 'vosk' ? offline : online
     return speech.start()
   })
   ipcMain.handle('speech:stop', () => speech.stop())
   ipcMain.on('speech:audio', (_e, pcm: ArrayBuffer) => speech.audio(pcm))
+
+  ipcMain.handle('offline:state', () => models.state())
+  ipcMain.handle('offline:install', async (_e, source: 'download' | 'file') => {
+    if (source === 'download') return models.install()
+    const [file] = await pick(t('offline.archive'), ['zip'], false)
+    return file ? models.install(file) : models.state()
+  })
+  ipcMain.handle('offline:remove', () => {
+    if (speech === offline) offline.stop()
+    return models.remove()
+  })
+  ipcMain.handle('record:dir', async (): Promise<string | null> => {
+    if (!operator) return null
+    const r = await dialog.showOpenDialog(operator, { properties: ['openDirectory', 'createDirectory'] })
+    return r.canceled ? null : r.filePaths[0]
+  })
+  ipcMain.handle('record:start', async (_e, rate: number, channels: number) => {
+    await allowMicrophone()
+    const { recordDir } = store.data.settings
+    if (!recordDir) throw new Error(t('audio.chooseFolder'))
+    return recorder.start(recordDir, rate, channels)
+  })
+  ipcMain.on('record:audio', (_e, pcm: ArrayBuffer) => {
+    if (!recorder.active) return
+    try {
+      recorder.write(new Uint8Array(pcm))
+    } catch (e) {
+      console.error('Запис зупинено', e)
+      try {
+        recorder.stop()
+      } catch {
+        // Диск від'єднано: файл уже закрито, решту зробити не можна.
+      }
+      operator?.webContents.send('record-failed', t('audio.failed', { p0: e instanceof Error ? e.message : e }))
+    }
+  })
+  ipcMain.handle('record:stop', () => recorder.stop())
+  ipcMain.handle('songs:heard', (_e, text: string, fresh: number) => heardSongs.find(store.data.songs, text, fresh))
+  ipcMain.handle('presentation:import', async (): Promise<Presentation | null> => {
+    const images = MEDIA_EXTENSIONS.filter((x) => !['mp4', 'm4v', 'mov', 'webm'].includes(x))
+    const files = await pick(t('pres.files'), ['pptx', 'pdf', ...images], true)
+    if (!files.length) return null
+    const out: Presentation = { title: basename(files[0], extname(files[0])), slides: [], empty: 0, images: [] }
+    for (const f of files) {
+      if (images.includes(extname(f).slice(1).toLowerCase())) {
+        out.images.push(await importFile(mediaDir, f))
+        continue
+      }
+      const { slides, empty } = await readPresentation(f)
+      out.slides.push(...slides)
+      out.empty += empty
+    }
+    return out
+  })
+  ipcMain.handle('keys:export', async (_e, keys: KeyMap): Promise<string | null> => {
+    if (!operator) return null
+    const r = await dialog.showSaveDialog(operator, { defaultPath: join(app.getPath('documents'), 'svitlo-keys.json'), filters: [{ name: 'JSON', extensions: ['json'] }] })
+    if (r.canceled || !r.filePath) return null
+    writeFileSync(r.filePath, JSON.stringify({ svitloKeys: keys }, null, 2))
+    return r.filePath
+  })
+  ipcMain.handle('keys:import', async (): Promise<KeyMap | null> => {
+    const [file] = await pick('JSON', ['json'], false)
+    if (!file) return null
+    let keys: KeyMap | null = null
+    try {
+      keys = parseKeyFile(JSON.parse(readFileSync(file, 'utf8')))
+    } catch {
+      // Нижче повідомимо, що це не той файл.
+    }
+    if (!keys) throw new Error(t('keys.badFile'))
+    return keys
+  })
 
   const pick = async (name: string, extensions: string[], multi: boolean): Promise<string[]> => {
     if (!operator) return []
@@ -183,7 +274,7 @@ function start(): void {
     for (const [i, b] of found.bibles.entries()) {
       scanned.set(`t${i}`, { bible: b })
       const { name, nameEn, lang, license, books: n, chapters, verses, partial } = describe({ id: '', ...b }, true)
-      list.push({ id: `t${i}`, file: b.source, name, nameEn, lang, license, books: n, chapters, verses, partial, wanted: isWanted(b.source, b.name), exists: !!(await bibles.existing(b)) })
+      list.push({ id: `t${i}`, file: b.source, name, nameEn, lang, license, books: n, chapters, verses, partial, wanted: isWanted(b.source, b.name, b.lang), exists: !!(await bibles.existing(b)) })
     }
     return { books, bibles: list, failed: found.failed }
   })
@@ -239,7 +330,7 @@ function start(): void {
   ipcMain.handle('bible:chapter', (_e, t: string, b: number, c: number) => bibles.chapter(t, b, c))
   ipcMain.handle('bible:search', (_e, t: string, q: string) => bibles.searchAll(t, q))
   ipcMain.handle('bible:parallel', (_e, t: string, s: string, b: number, c: number) => bibles.parallel(t, s, b, c))
-  ipcMain.handle('bible:quotes', (_e, t: string, text: string, fresh: number) => bibles.findQuotes(t, text, fresh))
+  ipcMain.handle('bible:quotes', (_e, t: string, text: string, fresh: number, place?: { book: number; chapter: number | null }) => bibles.findQuotes(t, text, fresh, place))
   // Не window.confirm: у Windows після нього поля вводу в Electron втрачають фокус.
   ipcMain.handle('confirm', async (_e, message: string, action: string) => {
     if (!operator) return false
@@ -270,6 +361,7 @@ function start(): void {
     operator.on('closed', () => {
       operator = null
       speech.stop()
+      recorder.stop()
       outputs.closeAll()
     })
     load(operator, 'index')
@@ -292,6 +384,7 @@ function start(): void {
   app.on('will-quit', (e) => {
     e.preventDefault()
     speech.stop()
+    recorder.stop()
     obs.close()
     void store.flush().finally(() => app.exit(0))
   })

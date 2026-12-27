@@ -17,6 +17,12 @@ interface Verse {
   chapter: number
   verse: number
 }
+/** Де шукати: у книзі або в одному її розділі */
+export interface Scope {
+  book: number
+  chapter: number | null
+}
+
 export interface QuoteScore extends Verse {
   score: number
 }
@@ -64,7 +70,7 @@ export class QuoteIndex {
     return prev[verse.length]
   }
 
-  private window(words: string[]): QuoteScore[] {
+  private window(words: string[], scope?: Scope): QuoteScore[] {
     const weights = words.map((w) => this.weight(w))
     const total = weights.reduce((a, b) => a + b, 0)
     const threshold = quoteThreshold(words.length)
@@ -74,7 +80,7 @@ export class QuoteIndex {
       if (words.indexOf(w) !== i) continue
       const p = this.postings.get(w)
       if (!p || p.length > this.verses.length * COMMON) continue
-      for (const n of p) rough.set(n, (rough.get(n) ?? 0) + weights[i])
+      for (const n of p) if (!scope || (this.verses[n].book === scope.book && (scope.chapter === null || this.verses[n].chapter === scope.chapter))) rough.set(n, (rough.get(n) ?? 0) + weights[i])
     }
     const hits = [...rough]
       .sort((a, b) => b[1] - a[1])
@@ -94,7 +100,7 @@ export class QuoteIndex {
    * Ковзне вікно: words це останні почуті слова, з яких fresh щойно додалися.
    * Перевіряються вікна, що закінчуються в новій частині, тож вірш може починатися будь-де.
    */
-  find(text: string, fresh = Infinity): QuoteScore[] {
+  find(text: string, fresh = Infinity, scope?: Scope): QuoteScore[] {
     const words = stems(text)
     if (normalize(text).split(' ').length < QUOTE_MIN_WORDS || words.length < QUOTE_MIN_WORDS - 1) return []
     const best = new Map<string, QuoteScore & { windows: Set<number> }>()
@@ -104,7 +110,7 @@ export class QuoteIndex {
       const sizes = QUOTE_WINDOWS.filter((n) => n <= end)
       for (const n of sizes.length ? sizes : [end]) {
         id++
-        for (const hit of this.window(words.slice(end - n, end))) {
+        for (const hit of this.window(words.slice(end - n, end), scope)) {
           const key = `${hit.book}:${hit.chapter}:${hit.verse}`
           const old = best.get(key)
           best.set(key, { ...hit, score: Math.max(old?.score ?? 0, hit.score), windows: (old?.windows ?? new Set()).add(id) })

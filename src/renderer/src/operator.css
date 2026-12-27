@@ -309,3 +309,34 @@ dialog.full-size { width: calc(100vw - 40px); height: calc(100vh - 40px); max-he
 @media (prefers-reduced-motion: reduce) {
   button { transition: none; }
 }
+
+.slide.picked .thumb { outline-color: var(--accent); }
+.slide.live .thumb { outline-color: var(--live); }
+.grid .group { grid-column: 1 / -1; font-size: 15px; font-weight: 600; padding-top: 6px; }
+.grid .group:not(:first-child) { border-top: 1px solid var(--line); padding-top: 14px; }
+.grid.lines { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.grid.lines .slide { display: grid; grid-template-columns: 116px minmax(0, 1fr); gap: 12px; align-items: baseline; padding: 7px 10px; white-space: normal; font-weight: 400; }
+.grid.lines .slide:hover { background: var(--raised); }
+.grid.lines .slide.in-range { box-shadow: inset 2px 0 0 var(--accent); }
+.grid.lines .slide.picked { background: #45391f; }
+.grid.lines .slide.live { box-shadow: inset 3px 0 0 var(--live); }
+.line-text { grid-column: 2; grid-row: 1; white-space: pre-line; font-size: 15px; line-height: 1.4; }
+.grid.lines .slide-label { grid-column: 1; grid-row: 1; padding: 0; min-height: 0; color: var(--accent); }
+.line-search { margin: 0 20px 10px; width: auto !important; flex: none; }
+.line-search[aria-invalid='true'] { border-color: var(--live); }
+.controls { grid-auto-rows: max-content; }
+.record { justify-content: flex-start; }
+.record kbd { margin-left: auto; }
+.record.on { box-shadow: inset 0 0 0 1.5px var(--live); color: #ff9c96; }
+.record-time { font-variant-numeric: tabular-nums; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.record-time small { color: var(--muted); }
+.device { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.path { user-select: text; overflow-wrap: anywhere; }
+.status-list { grid-template-columns: 1fr 1fr; column-gap: 24px; }
+.status-list li { align-content: center; }
+.status-list small { flex-basis: 100%; }
+.own-keys { display: flex; gap: 8px; }
+progress { width: 240px; accent-color: var(--accent); vertical-align: middle; }
+.from-media { width: 150px !important; }
+.controls .black-btn { grid-column: 1 / -1; height: 40px; }
+.grid.lines .slide-label em { display: none; }

@@ -4,7 +4,7 @@ import { mkdir, readFile, rm, stat } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { basename, join } from 'node:path'
 import { writeSafe } from './files'
-import { QuoteIndex, topMatches } from './quotes'
+import { QuoteIndex, topMatches, type Scope } from './quotes'
 import { normalize } from '../shared/text'
 import { mapPlace, type Place } from '../shared/versification'
 import { inCatalog } from '../shared/catalog'
@@ -35,6 +35,7 @@ function* versesWith(ix: Indexed, needle: string): Generator<number> {
     from = ix.starts[lo + 1] ?? ix.text.length
   }
 }
+const SAME_SCORE = 0.03
 const describeSource = (f: BibleFile): { books: BibleFile['books']; short: string } => ({ books: f.books, short: describe(f, f.id.startsWith('own-')).short })
 
 export function stats(books: BibleFile['books']): BibleStats {
@@ -54,9 +55,9 @@ const counted = new WeakMap<BibleFile['books'], BibleStats>()
 export function describe(f: BibleFile, custom: boolean): TranslationInfo {
   let size = counted.get(f.books)
   if (!size) counted.set(f.books, (size = stats(f.books)))
-  const c = inCatalog(f.source ?? '', f.name)
+  const c = inCatalog(f.source ?? '', f.name, f.lang)
   return {
-    id: f.id, short: custom && c ? c.uk.split(/ \(|,/)[0] : f.short, name: custom && c ? c.uk : f.name, nameEn: c?.en ?? f.name,
+    id: f.id, key: c?.key, source: f.source, short: custom && c ? c.uk.split(/ \(|,/)[0] : f.short, name: custom && c ? c.uk : f.name, nameEn: c?.en ?? f.name,
     lang: f.lang, license: c?.license ?? 'unknown', custom, ...size
   }
 }
@@ -104,11 +105,11 @@ export class Bibles {
 
   /** Той самий переклад з іншого джерела оновлює наявний, а не з'являється вдруге. */
   async existing(parsed: Omit<BibleFile, 'id'>): Promise<string | null> {
-    const entry = inCatalog(parsed.source ?? '', parsed.name)
+    const entry = inCatalog(parsed.source ?? '', parsed.name, parsed.lang)
     for (const t of await this.list()) {
       if (!t.custom) continue
       const f = await this.get(t.id)
-      if (f.name === parsed.name || (entry && inCatalog(f.source ?? '', f.name)?.key === entry.key)) return t.id
+      if (f.name === parsed.name || (entry && inCatalog(f.source ?? '', f.name, f.lang)?.key === entry.key)) return t.id
     }
     return null
   }
@@ -169,13 +170,25 @@ export class Bibles {
    * Проповідник може читати з будь-якого перекладу, тому шукаємо в усіх.
    * Те саме місце з різних перекладів повертається один раз, сусідні вірші об'єднуються.
    */
-  async findQuotes(preferred: string, text: string, fresh?: number): Promise<QuoteMatch[]> {
+  async findQuotes(preferred: string, text: string, fresh?: number, place?: { book: number; chapter: number | null }): Promise<QuoteMatch[]> {
+    // Книгу щойно назвали: спершу шукаємо в названому розділі, потім у всій книзі, а вже тоді всюди.
+    if (place) {
+      const scopes = [...(place.chapter === null ? [] : [place]), { book: place.book, chapter: null }]
+      for (const scope of scopes) {
+        const near = await this.quotesIn(preferred, text, fresh, scope)
+        if (near.length) return near
+      }
+    }
+    return this.quotesIn(preferred, text, fresh)
+  }
+
+  private async quotesIn(preferred: string, text: string, fresh?: number, scope?: Scope): Promise<QuoteMatch[]> {
     const list = await this.list()
     const base = (await this.get(preferred)).books
     const places = new Map<string, { place: Place; book: number; hits: { t: TranslationInfo; at: Place; score: number }[] }>()
     for (const info of list) {
       const own = (await this.get(info.id)).books
-      for (const h of topMatches((await this.quoteIndex(info.id)).find(text, fresh))) {
+      for (const h of topMatches((await this.quoteIndex(info.id)).find(text, fresh, scope))) {
         const at = { chapter: h.chapter, verse: h.verse }
         // Псалми в перекладах нумеруються по-різному: порівнюємо за нумерацією основного.
         const place = info.id === preferred ? at : (mapPlace(own, base, h.book, at) ?? at)
@@ -201,9 +214,9 @@ export class Bibles {
           best.set(h.t.id, { t: h.t, score: Math.max(b?.score ?? 0, h.score), n: (b?.n ?? 0) + 1 })
         }
       }
-      // Показуємо основним перекладом, якщо він теж збігся, інакше найкращим.
+      // Показуємо перекладом із найкращим збігом. Основний має перевагу, лише коли збіглося однаково добре.
       const ranked = [...best.values()].sort((a, b) => b.n - a.n || b.score - a.score)
-      const main = ranked.find((x) => x.t.id === preferred) ?? ranked[0]
+      const main = ranked.find((x) => x.t.id === preferred && x.n === ranked[0].n && x.score > ranked[0].score - SAME_SCORE) ?? ranked[0]
       const at = run.flatMap((p) => p.hits.filter((h) => h.t.id === main.t.id).map((h) => h.at))
       const chapter = at[0].chapter
       const verses = at.filter((x) => x.chapter === chapter).map((x) => x.verse)
