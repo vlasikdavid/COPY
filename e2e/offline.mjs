@@ -13,6 +13,8 @@ mkdirSync(join(dir, 'записи'), { recursive: true })
 const speech = fileURLToPath(new URL('fixtures/ivana.wav', import.meta.url))
 const args = [...(process.env.APP ? [] : ['.']), `--user-data-dir=${join(dir, 'data')}`, '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${speech}`]
 if (process.platform === 'linux') args.push('--no-sandbox')
+// На Mac аудіослужба працює в ізоляції й не може прочитати файл, що замінює мікрофон. Лише для тесту.
+if (process.platform === 'darwin') args.push('--disable-features=AudioServiceSandbox')
 const app = await _electron.launch({ args, executablePath: process.env.APP })
 const shots = process.env.SHOTS
 if (shots) mkdirSync(shots, { recursive: true })
@@ -58,6 +60,13 @@ try {
   await page.getByRole('button', { name: /Зупинити/ }).click()
   await page.getByRole('button', { name: 'Слухати' }).waitFor()
 } catch (e) {
+  // Чи доходив звук узагалі: відрізняє мовчання входу від збою розпізнавання.
+  for (const f of readdirSync(join(dir, 'записи'))) {
+    const wav = readFileSync(join(dir, 'записи', f))
+    let peak = 0
+    for (let i = 44; i + 1 < wav.length; i += 2) peak = Math.max(peak, Math.abs(wav.readInt16LE(i)))
+    console.error(`запис: ${wav.length} байтів, найгучніше ${peak} з 32767`)
+  }
   console.error(await page.locator('.listening').innerText().catch(() => ''))
   if (shots) await page.screenshot({ path: join(shots, 'offline-failure.png') }).catch(() => {})
   throw e
