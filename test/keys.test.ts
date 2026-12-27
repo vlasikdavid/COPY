@@ -41,6 +41,10 @@ describe('гарячі клавіші', () => {
     expect(actionFor(map, 'KeyB')).toBe('theme:river')
     expect(actionFor(assign(map, 'part:chorus', 'KeyB').map, 'KeyB')).toBe('part:chorus')
   })
+  it('клавіша користувача важливіша за типову клавішу нової дії', () => {
+    expect(actionFor({}, 'F5')).toBe('show')
+    expect(actionFor({ black: ['KeyB', 'F5'] }, 'F5')).toBe('black')
+  })
   it('файл клавіш: чужий відхиляється, зайве й повтори пропускаються', () => {
     expect(parseKeyFile({ a: 1 })).toBeNull()
     const map = parseKeyFile({ svitloKeys: { black: ['KeyC', 'Escape', 'KeyC'], 'theme:river': ['F9', 'KeyC'], nope: ['KeyX'], constructor: ['KeyY'] } })!

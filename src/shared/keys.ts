@@ -51,7 +51,11 @@ export const isTarget = (id: string): boolean => TARGETS.some((k) => id.startsWi
 export const customTargets = (custom: KeyMap): string[] => Object.keys(custom).filter(isTarget)
 export const keysOf = (custom: KeyMap, id: string): readonly string[] => custom[id] ?? defaults(id)
 
-export const actionFor = (custom: KeyMap, combo: string): string | null => ids(custom).find((id) => keysOf(custom, id).includes(combo)) ?? null
+/** Призначене користувачем важливіше: нова версія могла додати дію з такою самою типовою клавішею. */
+export const actionFor = (custom: KeyMap, combo: string): string | null => {
+  const all = ids(custom).filter((id) => keysOf(custom, id).includes(combo))
+  return all.find((id) => custom[id]) ?? all[0] ?? null
+}
 
 /** Перевіряє файл із клавішами: невідомі дії та неможливі поєднання пропускаються. null: це не файл клавіш. */
 export function parseKeyFile(raw: unknown): KeyMap | null {

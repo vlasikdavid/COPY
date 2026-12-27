@@ -566,7 +566,7 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
       decks: lib.decks.some((x) => x.id === d.id) ? lib.decks.map((x) => (x.id === d.id ? d : x)) : [...lib.decks, d],
       ...(toPlan ? { plan: inserted(item) } : {})
     })
-    setOpen({ kind: 'deck', deckId: d.id }, toPlan ? item.id : (planId ?? undefined))
+    setOpen({ kind: 'deck', deckId: d.id }, toPlan ? item.id : lib.plan.find((p) => p.id === planId && p.kind === 'deck' && p.deckId === d.id)?.id)
     setDialog(null)
   }
   /** Кожна картинка стає окремим слайдом на весь екран. Файли вже скопійовано в теку media. */
