@@ -14,6 +14,9 @@ export function newer(a: string, b: string): boolean {
   return false
 }
 
+/** На GitHub ще немає жодного випуску. Для electron-updater це помилка, для оператора ні: новішої версії просто немає. */
+export const noReleases = (e: unknown): boolean => e instanceof Error && e.message.startsWith('No published versions on GitHub')
+
 /**
  * Оновлення з GitHub Releases. Нічого не завантажується і не перезапускається без натискання оператора:
  * посеред служіння програма не має жити власним життям.
@@ -70,6 +73,7 @@ export class Updates {
       }
       return this.set(version && newer(version, this.version) ? { status: 'available', version } : { status: 'none' })
     } catch (e) {
+      if (noReleases(e)) return this.set({ status: 'none' })
       console.error('Оновлення:', e instanceof Error ? e.message : e)
       return this.set(quiet ? { status: 'idle' } : { status: 'error', message: t('update.noConnection') })
     }

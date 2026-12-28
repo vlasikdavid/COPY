@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { newer, Updates } from '../src/main/updates'
+import { parseXml } from 'builder-util-runtime'
+import { newer, noReleases, Updates } from '../src/main/updates'
 
 afterEach(() => vi.unstubAllGlobals())
 const answer = (status: number, body: unknown = {}): void => { vi.stubGlobal('fetch', async () => new Response(JSON.stringify(body), { status })) }
@@ -17,5 +18,12 @@ describe('оновлення', () => {
     vi.stubGlobal('fetch', async () => { throw new Error('offline') })
     expect(await u.check(true)).toEqual({ status: 'idle' })
     expect((await u.check()).status).toBe('error')
+  })
+  it('Windows: порожня сторінка випусків не є збоєм зв’язку', () => {
+    // Та сама перевірка, що в GitHubProvider з electron-updater
+    let error: unknown
+    try { parseXml('<feed><title>Release notes</title></feed>').element('entry', false, 'No published versions on GitHub') } catch (e) { error = e }
+    expect(noReleases(error)).toBe(true)
+    expect(noReleases(new Error('net::ERR_INTERNET_DISCONNECTED'))).toBe(false)
   })
 })

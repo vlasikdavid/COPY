@@ -663,6 +663,6 @@ export const en: Record<Key, string> = {
   'update.auto': 'Tell me about new versions after launch',
   'update.badge': 'Update {p0}',
   'update.macHint': 'On a Mac the app cannot replace itself without a paid Apple signature: download the .dmg and drag it to Applications.',
-  'update.noConnection': 'Could not check for updates. Check your internet connection.',
+  'update.noConnection': 'Could not get an answer from GitHub. Check your internet connection or try later.',
   'update.failed': 'Could not download the update. The app still works as before, try again.',
 }
