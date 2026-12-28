@@ -8,6 +8,10 @@ on:
         type: choice
         options: [обидві, mac, windows]
         default: обидві
+      release:
+        description: Опублікувати як нову версію, про яку дізнаються встановлені програми
+        type: boolean
+        default: false
   push:
     tags: ['v*']
 permissions:
@@ -90,13 +94,40 @@ jobs:
         env:
           APP: dist/win-unpacked/Svitlo.exe
           SHOTS: shots
+      - name: Встановлення і оновлення з самої програми
+        run: node e2e/update.mjs
+        env:
+          SHOTS: shots
       - uses: actions/upload-artifact@v4
         with:
           name: Svitlo-windows
-          path: dist/*.exe
+          path: |
+            dist/*.exe
+            dist/*.exe.blockmap
+            dist/latest.yml
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: screenshots-windows
           path: shots
+  # Лише після того, як усі перевірки пройшли на всіх системах.
+  release:
+    if: inputs.release && inputs.system == 'обидві'
+    needs: [mac, mac-intel, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Svitlo-*
+          merge-multiple: true
+          path: dist
+      - name: Випуск
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=v$(node -p "require('./package.json').version")
+          gh release create "$v" dist/* --target "$GITHUB_SHA" --title "Світло $v" --notes-file docs/release-notes.md

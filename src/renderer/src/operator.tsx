@@ -1,8 +1,8 @@
 import { setLang, t } from '../../shared/i18n'
-import { AlarmClock, BookOpen, Circle, Image, ListMusic, Megaphone, MonitorUp, Music, Palette, Pencil, Plus, Presentation, Search, Settings as Gear, Square, Trash2, X } from 'lucide-react'
+import { AlarmClock, BookOpen, Circle, Download, Image, ListMusic, Megaphone, MonitorUp, Music, Palette, Pencil, Plus, Presentation, Search, Settings as Gear, Square, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import type { BibleOpen, CustomDeck, HistoryItem, ImportResult, ImportScan, Library, LiveState, MediaItem, OutputsState, PlanItem, Slide, Song, TranslationInfo } from '../../shared/types'
+import type { BibleOpen, CustomDeck, HistoryItem, ImportResult, ImportScan, Library, LiveState, MediaItem, OutputsState, PlanItem, Slide, Song, TranslationInfo, UpdateState } from '../../shared/types'
 import { formatRef } from '../../shared/bible'
 import { ACTIONS, actionFor, comboOf, isTyping, type ActionId } from '../../shared/keys'
 import { defaultTimer, formatTimer, pauseTimer, startTimer } from '../../shared/timer'
@@ -511,6 +511,11 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
     if (action) (ACTIONS.some((a) => a.id === action) ? actions[action as ActionId] : () => runTarget(action))()
     else show(Number(digit![1]) - 1)
   }
+  const [release, setUpdate] = useState<UpdateState>({ status: 'idle' })
+  useEffect(() => {
+    void window.svitlo.updateInfo().then((i) => setUpdate(i.state))
+    return window.svitlo.onUpdate(setUpdate)
+  }, [])
   const onEscape = useRef(clear)
   onEscape.current = clear
   useEffect(() => window.svitlo.onEscape(() => onEscape.current()), [])
@@ -673,6 +678,7 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
           {(live.timer.running || live.timer.accumulatedMs > 0) && <span className="mini-timer"><TimerText timer={live.timer} /></span>}
         </button>
         <button onClick={() => setDialog({ kind: 'alert' })}><Megaphone size={17} />{t('main.message')}</button>
+        {(release.status === 'available' || release.status === 'ready') && <button className="new-version" onClick={() => setDialog({ kind: 'settings', section: 'general' })}><Download size={17} />{t('update.badge', { p0: release.version })}</button>}
         <button className="end" title={shortcut(lib.settings, 'search')} onClick={() => setDialog({ kind: 'search' })}><Search size={17} />{t('search.title')}</button>
         <button onClick={() => setDialog({ kind: 'outputs' })}><MonitorUp size={17} />{t('main.screens')}</button>
         <button onClick={() => setDialog({ kind: 'settings', section: 'general' })}><Gear size={17} />{t('main.settings')}</button>

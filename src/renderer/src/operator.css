@@ -381,3 +381,4 @@ progress { width: 240px; accent-color: var(--accent); vertical-align: middle; }
 .songs .row b, .songs .row small { white-space: nowrap; }
 .songs.compact li { height: 36px; }
 .songs.compact .row { padding: 6px 10px; }
+.topbar .new-version { color: var(--accent); }

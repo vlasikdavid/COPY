@@ -23,6 +23,7 @@ import { OfflineModels, OfflineSpeech } from './offline'
 import { Recorder } from './recorder'
 import { Speech, type SpeechEngine } from './speech'
 import { Store } from './store'
+import { PAGE, Updates } from './updates'
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'svitlo-media', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } }
@@ -246,6 +247,16 @@ function start(): void {
     }
     return out
   })
+  const updates = new Updates(app.getVersion(), app.isPackaged && process.platform === 'win32', (s) => operator?.webContents.send('update', s), process.env.SVITLO_UPDATE_URL)
+  ipcMain.handle('update:info', () => ({ current: app.getVersion(), automatic: updates.automatic, state: updates.state }))
+  ipcMain.handle('update:check', () => updates.check())
+  ipcMain.handle('update:download', () => updates.download())
+  ipcMain.handle('update:install', async () => {
+    await store.flush()
+    updates.install()
+  })
+  ipcMain.handle('update:page', () => shell.openExternal(PAGE))
+  if (app.isPackaged && store.data.settings.checkUpdates) setTimeout(() => void updates.check(true), 10_000)
   ipcMain.handle('keys:export', async (_e, keys: KeyMap): Promise<string | null> => {
     if (!operator) return null
     const r = await dialog.showSaveDialog(operator, { defaultPath: join(app.getPath('documents'), 'svitlo-keys.json'), filters: [{ name: 'JSON', extensions: ['json'] }] })

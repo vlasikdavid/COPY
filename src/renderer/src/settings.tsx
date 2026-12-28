@@ -8,7 +8,7 @@ import type { Library, LiveState, OfflineModel, Settings, SlideLayout, Song, Tra
 import { normalize } from '../../shared/text'
 import { planTitle, themeFor, themeName } from './deck'
 import { langName } from './dialogs'
-import { captureAudio } from './listening'
+import { captureAudio, isAutoGain } from './listening'
 import { LiveView } from './slides'
 import { StageEditor } from './stage'
 import { TextStyle } from './textstyle'
@@ -61,7 +61,7 @@ export function SettingsDialog({ lib, live, save, section, setSection, translati
           ))}
         </nav>
         <div className="settings-body">
-          {section === 'general' && <General s={s} set={set} />}
+          {section === 'general' && <General s={s} set={set} fail={fail} />}
           {section === 'slides' && <Slides lib={lib} save={save} set={set} />}
           {section === 'bible' && <Bible s={s} set={set} translations={translations} manage={openTranslations} />}
           {section === 'songs' && <Songs lib={lib} save={save} set={set} />}
@@ -76,7 +76,37 @@ export function SettingsDialog({ lib, live, save, section, setSection, translati
   )
 }
 
-function General({ s, set }: { s: Settings; set: Set }) {
+function UpdateSection({ s, set, fail }: { s: Settings; set: Set; fail: (e: unknown) => void }) {
+  const [info, setInfo] = useState<Awaited<ReturnType<typeof window.svitlo.updateInfo>> | null>(null)
+  useEffect(() => {
+    void window.svitlo.updateInfo().then(setInfo)
+    return window.svitlo.onUpdate((state) => setInfo((i) => i && { ...i, state }))
+  }, [])
+  if (!info) return null
+  const { status, version, progress = 0, message } = info.state
+  const percent = Math.round(progress * 100)
+  return (
+    <>
+      <h3>{t('update.title')}</h3>
+      <p>{t('update.current', { p0: info.current })}</p>
+      {status === 'none' && <p role="status" className="hint">{t('update.none')}</p>}
+      {status === 'error' && <p role="alert" className="speech-error">{message}</p>}
+      {(status === 'available' || status === 'ready') && <p role="status" className="key-note">{t(status === 'ready' ? 'update.ready' : 'update.available', { p0: version })}</p>}
+      {status === 'downloading' && <div><progress value={progress} aria-label={t('offline.loading', { p0: percent })} /> <span>{t('offline.loading', { p0: percent })}</span></div>}
+      <div className="tools">
+        {status === 'available' && (info.automatic
+          ? <button className="primary" onClick={() => void window.svitlo.downloadUpdate().catch(fail)}><Download size={16} />{t('update.download')}</button>
+          : <button className="primary" onClick={() => void window.svitlo.openUpdatePage().catch(fail)}><Download size={16} />{t('update.page')}</button>)}
+        {status === 'ready' && <button className="primary" onClick={() => void window.svitlo.installUpdate().catch(fail)}>{t('update.install')}</button>}
+        {['idle', 'none', 'error', 'checking'].includes(status) && <button disabled={status === 'checking'} onClick={() => void window.svitlo.checkUpdate().catch(fail)}>{t(status === 'checking' ? 'update.checking' : 'update.check')}</button>}
+      </div>
+      {status === 'available' && !info.automatic && <p className="hint">{t('update.macHint')}</p>}
+      <Check label={t('update.auto')} checked={s.checkUpdates} onChange={(checkUpdates) => set({ checkUpdates })} />
+    </>
+  )
+}
+
+function General({ s, set, fail }: { s: Settings; set: Set; fail: (e: unknown) => void }) {
   return (
     <>
       <h3>{t('dialogs.language')}</h3>
@@ -85,6 +115,7 @@ function General({ s, set }: { s: Settings; set: Set }) {
       <Check label={t('dialogs.showASlideOnlyOn')} checked={s.safeMode} onChange={(safeMode) => set({ safeMode })} />
       <Field label={t('set.uiScale', { p0: Math.round(s.uiScale * 100) })}><input type="range" min={0.8} max={1.4} step={0.05} value={s.uiScale} onChange={(e) => set({ uiScale: Number(e.target.value) })} /></Field>
       <Field label={t('set.thumbSize', { p0: s.thumbSize })}><input type="range" min={140} max={420} step={10} value={s.thumbSize} onChange={(e) => set({ thumbSize: Number(e.target.value) })} /></Field>
+      <UpdateSection s={s} set={set} fail={fail} />
     </>
   )
 }
@@ -234,6 +265,10 @@ function Screens({ s, set, live, openOutputs }: { s: Settings; live: LiveState; 
 function Audio({ s, set, fail }: { s: Settings; set: Set; fail: (e: unknown) => void }) {
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([])
   const [level, setLevel] = useState<number | null>(null)
+  const auto = isAutoGain(s)
+  /** Найгучніше за останні секунди: миттєвий рівень скаче надто швидко, щоб щось радити */
+  const [loudest, setLoudest] = useState(0)
+  const live = useRef<((v: number) => void) | null>(null)
   const [channels, setChannels] = useState(0)
   const [testError, setTestError] = useState('')
   const test = useRef<(() => void) | null>(null)
@@ -248,7 +283,11 @@ function Audio({ s, set, fail }: { s: Settings; set: Set; fail: (e: unknown) => 
     setLevel(0)
     try {
       let timer: ReturnType<typeof setTimeout>
-      const { stop, channels } = await captureAudio(s, (m) => setLevel(m.level), stopTest)
+      const { stop, channels, setGain } = await captureAudio(s, (m) => {
+        setLevel(m.level)
+        setLoudest((v) => Math.max(m.level, v * 0.94))
+      }, stopTest)
+      live.current = setGain
       setChannels(channels)
       test.current = () => {
         clearTimeout(timer)
@@ -270,7 +309,10 @@ function Audio({ s, set, fail }: { s: Settings; set: Set; fail: (e: unknown) => 
     }
   }, [])
   // Нові параметри звуку почнуть діяти з наступної перевірки, стара показувала б не те.
-  useEffect(stopTest, [s.speechDevice, s.speechNoise, s.speechGain, s.allChannels])
+  useEffect(stopTest, [s.speechDevice, s.speechNoise, s.allChannels, auto])
+  useEffect(() => {
+    if (!auto) live.current?.(s.speechGain)
+  }, [s.speechGain, auto])
 
   return (
     <>
@@ -281,13 +323,18 @@ function Audio({ s, set, fail }: { s: Settings; set: Set; fail: (e: unknown) => 
           {devices.map((d, i) => <option key={d.deviceId || i} value={d.deviceId}>{d.label || t('dialogs.source', { p0: i + 1 })}</option>)}
         </select>
       </Field>
-      <Field label={t('set.gain', { p0: Math.round(s.speechGain * 100) })}><input type="range" min={0.2} max={4} step={0.1} value={s.speechGain} onChange={(e) => set({ speechGain: Number(e.target.value) })} /></Field>
+      <h3>{t('mic.title')}</h3>
+      <Check label={t('mic.auto')} checked={auto} onChange={(autoGain) => set({ autoGain })} />
+      <Field label={auto ? t('mic.autoOn') : t('mic.level', { p0: Math.round(s.speechGain * 100) })}>
+        <input type="range" aria-label={t('mic.title')} disabled={auto} min={0.1} max={10} step={0.1} value={s.speechGain} onChange={(e) => set({ speechGain: Number(e.target.value), autoGain: false })} />
+      </Field>
       <Check label={t('dialogs.reduceNoiseForALaptop')} disabled={s.allChannels} checked={s.speechNoise} onChange={(speechNoise) => set({ speechNoise })} />
       <Check label={t('audio.allChannels')} checked={s.allChannels} onChange={(allChannels) => set({ allChannels })} />
       <p className="hint">{t('audio.allChannelsHint')}</p>
       <div className="tools"><button onClick={() => (level === null ? void startTest() : stopTest())}><Mic size={16} />{level === null ? t('set.test') : t('set.testStop')}</button></div>
       {level !== null && <div className="level" role="meter" aria-label={t('listening.soundLevel')} aria-valuenow={Math.round(level * 100)}><span style={{ width: `${Math.min(100, Math.sqrt(level) * 160)}%` }} /></div>}
       {level !== null && channels > 0 && <p className="hint">{t('audio.channels', { p0: channels })}</p>}
+      {level !== null && <p role="status" className="key-note">{t(loudest < 0.02 ? 'mic.quiet' : loudest > 0.4 ? 'mic.loud' : 'mic.good')}</p>}
       {testError ? <p className="speech-error" role="alert">{testError}</p> : <p className="hint">{t('set.testHint')}</p>}
       <h3>{t('audio.recording')}</h3>
       <div className="tools">

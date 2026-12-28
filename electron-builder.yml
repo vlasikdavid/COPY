@@ -21,6 +21,11 @@ extraResources:
     to: ocr
 # koffi має готові файли для кожної системи: збирати його з коду не треба.
 npmRebuild: false
+# Звідки програма дізнається про нові версії. Випуск створює завдання release у GitHub Actions.
+publish:
+  provider: github
+  owner: vlasikdavid
+  repo: COPY
 artifactName: ${productName}-${version}-${os}-${arch}.${ext}
 mac:
   category: public.app-category.productivity

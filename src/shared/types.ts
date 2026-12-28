@@ -229,6 +229,10 @@ export interface Settings {
   /** Приховані переклади: файли лишаються, у списках їх немає */
   hiddenTranslations: string[]
   speechGain: number
+  /** Чутливість підбирає система. Немає (до 0.7): так, якщо speechGain не змінювали */
+  autoGain?: boolean
+  /** Перевіряти після запуску, чи є нова версія */
+  checkUpdates: boolean
   /** Поріг певності для показу без підтвердження */
   speechConfidence: number
   voiceCommands: boolean
@@ -427,6 +431,14 @@ export interface Presentation {
   images: MediaItem[]
 }
 
+export interface UpdateState {
+  status: 'idle' | 'checking' | 'none' | 'available' | 'downloading' | 'ready' | 'error'
+  version?: string
+  /** 0..1 */
+  progress?: number
+  message?: string
+}
+
 export interface SpeechEvent {
   status: 'off' | 'connecting' | 'listening' | 'reconnecting' | 'error'
   message?: string
@@ -469,6 +481,13 @@ export interface SvitloApi {
   onRecordFailed(cb: (message: string) => void): () => void
   stopRecording(): Promise<{ path: string; seconds: number } | null>
   /** Презентація PPTX або PDF, чи зображення слайдів. null: скасовано */
+  /** automatic: false, коли оновлення треба завантажити вручну (Mac) */
+  updateInfo(): Promise<{ current: string; automatic: boolean; state: UpdateState }>
+  checkUpdate(): Promise<UpdateState>
+  downloadUpdate(): Promise<UpdateState>
+  installUpdate(): Promise<void>
+  openUpdatePage(): Promise<void>
+  onUpdate(cb: (s: UpdateState) => void): () => void
   /** Esc у вікні виводу */
   onEscape(cb: () => void): () => void
   /** Вибір фото чи скриншотів. Порожньо: скасовано */

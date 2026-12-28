@@ -81,6 +81,7 @@ export const defaultSettings: Settings = {
   songCredits: false,
   hiddenTranslations: ['kjv'],
   speechGain: 1,
+  checkUpdates: true,
   speechConfidence: 0.85,
   voiceCommands: false,
   savedAlerts: []

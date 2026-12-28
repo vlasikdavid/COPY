@@ -20,10 +20,12 @@ export interface Capture {
   channels: number
 }
 
-async function openInput(s: Pick<Settings, 'speechDevice' | 'speechNoise' | 'speechGain' | 'allChannels'>): Promise<MediaStream> {
+export const isAutoGain = (s: Pick<Settings, 'autoGain' | 'speechGain'>): boolean => s.autoGain ?? s.speechGain === 1
+
+async function openInput(s: Pick<Settings, 'speechDevice' | 'speechNoise' | 'speechGain' | 'allChannels' | 'autoGain'>): Promise<MediaStream> {
   const audio: MediaTrackConstraints = {
     // Обробка голосу в Chrome зводить звук до одного каналу, тому для мікшера вона вимкнена.
-    echoCancellation: false, noiseSuppression: s.speechNoise && !s.allChannels, autoGainControl: s.speechGain === 1 && !s.allChannels,
+    echoCancellation: false, noiseSuppression: s.speechNoise && !s.allChannels, autoGainControl: isAutoGain(s) && !s.allChannels,
     ...(s.allChannels ? { channelCount: { ideal: 32 } } : {}),
     ...(s.speechDevice ? { deviceId: { exact: s.speechDevice } } : {})
   }
@@ -34,7 +36,7 @@ async function openInput(s: Pick<Settings, 'speechDevice' | 'speechNoise' | 'spe
 
 /** Пише вхід у WAV окремо від розпізнавання: 48 кГц, до двох каналів, без обробки. */
 export async function captureRecording(s: Settings, onLevel: (level: number) => void, onEnded: () => void): Promise<Capture & { path: string }> {
-  const stream = await openInput({ ...s, speechNoise: false, speechGain: 1.0001 })
+  const stream = await openInput({ ...s, speechNoise: false, autoGain: false })
   const ctx = new AudioContext({ sampleRate: 48000 })
   const stop = (): void => {
     stream.getTracks().forEach((x) => x.stop())
@@ -60,10 +62,10 @@ export async function captureRecording(s: Settings, onLevel: (level: number) => 
 
 /** Вмикає джерело звуку для розпізнавання. */
 export async function captureAudio(
-  s: Pick<Settings, 'speechDevice' | 'speechNoise' | 'speechGain' | 'allChannels'>,
+  s: Pick<Settings, 'speechDevice' | 'speechNoise' | 'speechGain' | 'allChannels' | 'autoGain'>,
   onChunk: (m: { buffer: ArrayBuffer; level: number }) => void,
   onEnded: () => void
-): Promise<Capture> {
+): Promise<Capture & { setGain: (v: number) => void }> {
   const stream = await openInput(s)
   const ctx = new AudioContext({ sampleRate: 16000 })
   const stop = (): void => {
@@ -76,9 +78,9 @@ export async function captureAudio(
     await ctx.audioWorklet.addModule('./pcm-worklet.js')
     const node = new AudioWorkletNode(ctx, 'pcm', { numberOfOutputs: 0 })
     node.port.onmessage = (m: MessageEvent<{ buffer: ArrayBuffer; level: number }>) => onChunk(m.data)
-    const gain = new GainNode(ctx, { gain: s.speechGain })
+    const gain = new GainNode(ctx, { gain: isAutoGain(s) ? 1 : s.speechGain })
     ctx.createMediaStreamSource(stream).connect(gain).connect(node)
-    return { stop, device: track.label, channels: track.getSettings().channelCount ?? 1 }
+    return { stop, setGain: (v) => gain.gain.setTargetAtTime(v, ctx.currentTime, 0.05), device: track.label, channels: track.getSettings().channelCount ?? 1 }
   } catch (e) {
     stop()
     throw e
@@ -97,7 +99,7 @@ export function useListening(settings: Settings, onAuto: (d: Detection) => void,
   const listener = useRef(new ReferenceListener())
   const [songs, setSongs] = useState<SongMatch[]>([])
   const [device, setDevice] = useState('')
-  const capture = useRef<{ stop: () => void } | null>(null)
+  const capture = useRef<{ stop: () => void; setGain: (v: number) => void } | null>(null)
   /** Переклад назвали без місця: він чекає на наступне назване місце */
   const named = useRef({ id: '', at: 0 })
   const lastRef = useRef<{ h: Heard; at: number } | null>(null)
@@ -214,6 +216,11 @@ export function useListening(settings: Settings, onAuto: (d: Detection) => void,
       }),
     []
   )
+
+  // Чутливість змінюється одразу, без повторного «Слухати».
+  useEffect(() => {
+    if (!isAutoGain(settings)) capture.current?.setGain(settings.speechGain)
+  }, [settings.speechGain, settings.autoGain])
 
   // Непотрібні пропозиції зникають самі. Доки курсор на картці, нічого не зникає: інакше кнопка втекла б з-під руки.
   useEffect(() => {

@@ -1,6 +1,6 @@
 {
   "name": "svitlo",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "private": true,
   "description": "Програма для показу пісень, Біблії та медіа на служінні",
   "main": "out/main/index.js",
@@ -39,6 +39,7 @@
     "ws": "^8.23.4"
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "koffi": "^3.5.1",
     "tesseract.js": "^7.0.0"
   }
