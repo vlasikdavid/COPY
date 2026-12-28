@@ -600,4 +600,8 @@ export const en: Record<Key, string> = {
   'det.versesTab': 'Verses ({p0})',
   'det.songsTab': 'Songs ({p0})',
   'det.songSuggest': 'Suggest songs from the words heard',
+  'app.oldRunning': 'An older version of Svitlo is still running',
+  'app.oldRunningClose': 'Its window may not be visible. To open this version, the older one has to close. Your data is kept. Do not do this during a service.',
+  'app.oldRunningManual': 'Quit it by hand: press Option + Command + Esc on a Mac, or open Task Manager on Windows. Then start the app again.',
+  'app.closeOld': 'Close the old one and open this',
 }

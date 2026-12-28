@@ -599,6 +599,10 @@ export const uk = {
   'det.versesTab': 'Вірші ({p0})',
   'det.songsTab': 'Пісні ({p0})',
   'det.songSuggest': 'Пропонувати пісні за почутими словами',
+  'app.oldRunning': 'Стара версія «Світла» ще працює',
+  'app.oldRunningClose': 'Її вікна може не бути видно. Щоб відкрити цю версію, стару треба закрити. Дані збережуться. Не робіть цього посеред служіння.',
+  'app.oldRunningManual': 'Завершіть її вручну: на Mac натисніть Option + Command + Esc, на Windows відкрийте диспетчер завдань. Потім запустіть програму знову.',
+  'app.closeOld': 'Закрити стару й відкрити цю',
 }
 
 export type Key = keyof typeof uk

@@ -12,6 +12,7 @@ import { readBackup, restoreBibles, writeBackup } from './backup'
 import { Bibles, describe } from './bibles'
 import { importPaths } from './import'
 import { importFile, MEDIA_EXTENSIONS, removeFile, serve } from './media'
+import { closeOwner, lockOwner, markInstance, ownerAnswers } from './instance'
 import { migrate } from './migrate'
 import { ObsServer } from './obs'
 import { Outputs } from './outputs'
@@ -406,6 +407,24 @@ function start(): void {
   })
 }
 
+/** Замок тримає інша копія. Нова версія відповість сама, а стара може працювати без вікна: тоді мовчати не можна. */
+async function alreadyRunning(): Promise<void> {
+  const userData = app.getPath('userData')
+  if (ownerAnswers(userData)) return app.exit(0)
+  const pid = lockOwner(userData)
+  const { response } = process.env.SVITLO_TAKEOVER
+    ? { response: 0 }
+    : await dialog.showMessageBox({
+        type: 'warning', message: t('app.oldRunning'), detail: t(pid ? 'app.oldRunningClose' : 'app.oldRunningManual'),
+        buttons: pid ? [t('app.closeOld'), t('dialogs.cancel')] : [t('main.close')], defaultId: 0, cancelId: pid ? 1 : 0, noLink: true
+      })
+  if (pid && response === 0) {
+    if (await closeOwner(pid)) app.relaunch()
+    else dialog.showErrorBox(t('app.oldRunning'), t('app.oldRunningManual'))
+  }
+  app.exit(0)
+}
+
 app.on('web-contents-created', (_e, wc) => {
   wc.setWindowOpenHandler(() => ({ action: 'deny' }))
   wc.on('will-navigate', (e) => e.preventDefault())
@@ -417,7 +436,10 @@ app.on('window-all-closed', () => {
 
 if (app.requestSingleInstanceLock()) {
   app.setAppUserModelId('ua.svitlo.app')
-  void app.whenReady().then(start)
+  void app.whenReady().then(() => {
+    markInstance(app.getPath('userData'))
+    start()
+  })
 } else {
-  app.quit()
+  void app.whenReady().then(alreadyRunning)
 }
