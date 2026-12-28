@@ -123,13 +123,21 @@ function start(): void {
   // Ключ шифрує система (Keychain на Mac, DPAPI на Windows). Якщо шифрування немає, він живе лише до закриття.
   const keyFile = join(userData, 'speech.key')
   let speechKey: string | null = null
-  try {
-    if (existsSync(keyFile)) speechKey = safeStorage.decryptString(readFileSync(keyFile))
-  } catch (e) {
-    console.error('Не вдалося розшифрувати ключ', e)
+  // Після оновлення macOS може спитати пароль до Keychain і зупинити програму до відповіді.
+  // Тому читаємо ключ лише тоді, коли він справді потрібен, а не до появи вікна.
+  let keyRead = false
+  const readKey = (): string | null => {
+    if (keyRead) return speechKey
+    keyRead = true
+    try {
+      if (existsSync(keyFile)) speechKey = safeStorage.decryptString(readFileSync(keyFile))
+    } catch (e) {
+      console.error('Не вдалося розшифрувати ключ', e)
+    }
+    return speechKey
   }
   const say = (e: SpeechEvent): void => operator?.webContents.send('speech', e)
-  const online = new Speech(() => speechKey, say, process.env.SVITLO_SPEECH_URL)
+  const online = new Speech(readKey, say, process.env.SVITLO_SPEECH_URL)
   const models = new OfflineModels(
     join(userData, 'vosk'),
     app.isPackaged ? join(process.resourcesPath, 'vosk') : join(app.getAppPath(), 'vendor/vosk', { darwin: 'mac', win32: 'win' }[process.platform as string] ?? 'linux'),
@@ -139,8 +147,9 @@ function start(): void {
   let speech: SpeechEngine = online
   const recorder = new Recorder()
   const heardSongs = new HeardSongs()
-  ipcMain.handle('speech:has-key', () => !!speechKey)
+  ipcMain.handle('speech:has-key', () => (keyRead ? !!speechKey : existsSync(keyFile)))
   ipcMain.handle('speech:set-key', (_e, key: string) => {
+    keyRead = true
     speechKey = String(key).trim() || null
     if (speechKey && safeStorage.isEncryptionAvailable()) {
       writeFileSync(keyFile, safeStorage.encryptString(speechKey), { mode: 0o600 })
@@ -376,15 +385,22 @@ function start(): void {
     if (!operator) createOperator()
   })
   app.on('second-instance', () => {
-    if (operator?.isMinimized()) operator.restore()
-    operator?.focus()
+    // На Mac програма живе й без вікна: повторний запуск має відкрити його, а не мовчки закритися.
+    if (!operator) return createOperator()
+    if (operator.isMinimized()) operator.restore()
+    operator.focus()
   })
 
   // Допис бібліотеки перед виходом. Повторний app.quit() звідси Electron ігнорує, тому exit.
   app.on('will-quit', (e) => {
     e.preventDefault()
     speech.stop()
-    recorder.stop()
+    try {
+      recorder.stop()
+    } catch (e) {
+      // Диск із записом від'єднано: вихід це не має зупинити.
+      console.error(e)
+    }
     obs.close()
     void store.flush().finally(() => app.exit(0))
   })

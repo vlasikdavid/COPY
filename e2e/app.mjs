@@ -926,6 +926,20 @@ await step('слухання: посилання, цитати, режими, к
   await page.getByRole('button', { name: 'Слухати' }).waitFor()
 })
 
+await step('повторний запуск відкриває вікно, якщо його закрили', async () => {
+  await app.evaluate(async ({ app, BrowserWindow }) => {
+    // Так поводиться Mac: вікон немає, а програма працює
+    app.removeAllListeners('window-all-closed')
+    app.on('window-all-closed', () => {})
+    BrowserWindow.getAllWindows().forEach((w) => w.close())
+    while (BrowserWindow.getAllWindows().length) await new Promise((r) => setTimeout(r, 50))
+  })
+  const opened = app.waitForEvent('window')
+  await app.evaluate(({ app }) => void app.emit('second-instance'))
+  page = await opened
+  await page.getByText('Світло', { exact: true }).waitFor()
+})
+
 await app.close()
 speechServer.close()
 assert.deepEqual(problems, [], 'помилки в консолі')
