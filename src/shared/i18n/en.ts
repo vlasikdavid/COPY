@@ -57,7 +57,7 @@ export const en: Record<Key, string> = {
   'library.allSongbooks': 'All songbooks',
   'library.nothingFound': 'Nothing found',
   'library.noSongsYet': 'No songs yet',
-  'library.showingOfTypeANumber': 'Showing {p0} of {p1}. Type a number or words to narrow the list.',
+  'library.songCount': 'Songs: {p0}',
   'library.john316OrWords': 'John 3:16 or words of a verse',
   'library.searchTheBible': 'Search the Bible',
   'library.open': 'Open {p0}',

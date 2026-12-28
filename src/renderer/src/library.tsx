@@ -1,8 +1,8 @@
 import { getLang, t } from '../../shared/i18n'
 import { AlarmClock, ChevronLeft, ChevronRight, FileUp, ImagePlus, LayoutList, LibraryBig as Library2, Pencil, Plus, Presentation, StickyNote, Trash2 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { BOOKS, bookName, bookShort, formatRef, parseRef } from '../../shared/bible'
-import { searchSongs, SHOWN } from '../../shared/search'
+import { lineOf, searchSongs, SHOWN } from '../../shared/search'
 import { normalize } from '../../shared/text'
 import type { BibleHit, CustomDeck, Library, PlanItem, Song, TranslationInfo } from '../../shared/types'
 import { planTitle, type Open } from './deck'
@@ -22,8 +22,35 @@ interface Props {
 
 const order = new Intl.Collator('uk', { numeric: true })
 
-/** Більше рядків список показує помітно повільніше */
-const LIMIT = SHOWN
+/** Висота рядка пісні: з підписом і без нього. Ті самі числа в CSS (.songs li) */
+const TALL = 54
+const SHORT = 36
+const SPARE = 12
+
+/** Повний список будь-якої довжини: малюються лише видимі рядки, решту місця тримають відступи першого й останнього. */
+function useWindow(total: number, row: number, reset: unknown[]) {
+  const ref = useRef<HTMLUListElement>(null)
+  const [[from, to], setRange] = useState<[number, number]>([0, 40])
+  const measure = (): void => {
+    const e = ref.current
+    if (!e) return
+    const first = Math.max(0, Math.floor(e.scrollTop / row) - SPARE)
+    const last = Math.ceil((e.scrollTop + e.clientHeight) / row) + SPARE
+    setRange((r) => (r[0] === first && r[1] === last ? r : [first, last]))
+  }
+  useLayoutEffect(() => {
+    ref.current?.scrollTo(0, 0)
+    measure()
+  }, reset)
+  useEffect(() => {
+    const ro = new ResizeObserver(measure)
+    ro.observe(ref.current!)
+    return () => ro.disconnect()
+  }, [])
+  const start = Math.min(from, total)
+  const end = Math.min(to, total)
+  return { ref, start, end, onScroll: measure, before: start * row, after: (total - end) * row }
+}
 
 const kinds = () => ({ song: t('library.song'), bible: t('main.bible'), media: t('main.media'), text: t('library.text'), deck: t('main.slides'), timer: t('main.timer') })
 
@@ -119,6 +146,9 @@ export function SongsTab({ lib, open, setOpen, editSong, importFrom, presentatio
   const books = useMemo(() => [...new Set(lib.songs.map((s) => s.book).filter((b) => b !== undefined))].sort(order.compare), [lib.songs])
   const q = normalize(query)
   const found = useMemo(() => searchSongs(list, query), [list, query])
+  // В одному пісеннику підпис під кожною назвою однаковий: без нього видно в півтора раза більше пісень.
+  const compact = !!book && !q
+  const view = useWindow(found.length, compact ? SHORT : TALL, [query, book])
   return (
     <>
       <input type="search" placeholder={t('library.searchSongsOrLyrics')} aria-label={t('library.searchSongs')} value={query} onChange={(e) => setQuery(e.target.value)} />
@@ -134,16 +164,20 @@ export function SongsTab({ lib, open, setOpen, editSong, importFrom, presentatio
         </select>
       )}
       {found.length === 0 && <Empty title={q ? t('library.nothingFound') : t('library.noSongsYet')} />}
-      <ul className="list">
-        {found.slice(0, LIMIT).map(({ song, line }) => (
-          <li key={song.id} className={open?.kind === 'song' && open.songId === song.id ? 'selected' : ''}>
+      {found.length > 0 && <p className="hint">{t('library.songCount', { p0: found.length })}</p>}
+      <ul className={`list songs ${compact ? 'compact' : ''}`} ref={view.ref} onScroll={view.onScroll}>
+        {found.slice(view.start, view.end).map(({ song, line }, i) => (
+          <li
+            key={song.id}
+            // Не padding списку: він не дав би списку стиснутися до висоти панелі.
+            style={{ marginTop: i === 0 ? view.before : undefined, marginBottom: i === view.end - view.start - 1 ? view.after : undefined }}
+            className={open?.kind === 'song' && open.songId === song.id ? 'selected' : ''}>
             <button className="row" onClick={() => setOpen({ kind: 'song', songId: song.id })} onDoubleClick={() => editSong(song)}>
               <b>{song.number && <span className="num">{song.number}</span>}{song.title}</b>
-              <small>{line || [song.author, !book && song.book].filter(Boolean).join(', ')}</small>
+              {!compact && <small>{line || (view.start + i >= SHOWN && lineOf(song, query)) || [song.author, !book && song.book].filter(Boolean).join(', ')}</small>}
             </button>
           </li>
         ))}
-        {found.length > LIMIT && <li className="hint more">{t('library.showingOfTypeANumber', { p0: LIMIT, p1: found.length })}</li>}
       </ul>
     </>
   )

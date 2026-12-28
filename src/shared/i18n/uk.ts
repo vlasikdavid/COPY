@@ -56,7 +56,7 @@ export const uk = {
   'library.allSongbooks': 'Усі пісенники',
   'library.nothingFound': 'Нічого не знайдено',
   'library.noSongsYet': 'Пісень ще немає',
-  'library.showingOfTypeANumber': 'Показано {p0} з {p1}. Введіть номер або слова, щоб звузити.',
+  'library.songCount': 'Пісень: {p0}',
   'library.john316OrWords': 'Ів 3:16 або слова вірша',
   'library.searchTheBible': 'Пошук у Біблії',
   'library.open': 'Відкрити {p0}',

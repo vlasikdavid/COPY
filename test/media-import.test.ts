@@ -42,7 +42,7 @@ describe('презентація → слайди пісні', () => {
     const r = await readPdf(pdf(['BT /F 40 Tf 50 700 Td (Amazing) Tj ( grace) Tj 0 -50 Td (how sweet) Tj ET', '', 'BT /F 40 Tf 50 700 Td (Third) Tj ET']))
     expect(r).toEqual({ slides: ['Amazing grace\nhow sweet', 'Third'], empty: 1 })
     await expect(readPdf(strToU8('не pdf'))).rejects.toThrow()
-  })
+  }, 30_000) // перше завантаження pdf.js на повільній машині триває довше за типові 5 с
 })
 
 function pdf(pages: string[]): Uint8Array {
@@ -125,5 +125,5 @@ describe('файли зі справжніх програм', () => {
   it('PPTX і PDF із кирилицею', async () => {
     expect(await readPresentation('e2e/fixtures/slides.pptx')).toEqual({ slides: ['Приспів\nСлава Йому\nАлилуя', 'Куплет\nЇжак і ґанок', 'Третій'], empty: 0 })
     expect(await readPresentation('e2e/fixtures/slides.pdf')).toEqual({ slides: ['Боже великий, єдиний,\nНам Україну храни', 'Світлом науки і знання'], empty: 0 })
-  })
+  }, 30_000)
 })

@@ -62,6 +62,13 @@ export function searchSongs(songs: Song[], query: string, limit = Infinity): Son
   return out
 }
 
+/** Рядок зі збігом для пісні, до якої список догортали: наперед їх пораховано лише для початку. */
+export function lineOf(s: Song, query: string): string {
+  const q = normalize(query)
+  if (!q || s.number === q || ` ${entry(s).title}`.includes(` ${q}`)) return ''
+  return matchLine(s, q, q.split(' '))
+}
+
 function matchLine(s: Song, q: string, words: string[]): string {
   const list = lines(s)
   const norm = list.map((l) => ` ${normalize(l)}`)
