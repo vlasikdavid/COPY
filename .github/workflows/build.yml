@@ -30,7 +30,9 @@ jobs:
       - run: npm ci
       - run: npm test
       # Збираємо і для Intel, а npm ставить двійкові файли лише для системи, на якій працює.
-      - run: npm install --no-save --force @koromix/koffi-darwin-x64@$(node -p "require('koffi/package.json').version")
+      - run: |
+          v=$(node -p "JSON.parse(require('fs').readFileSync('node_modules/koffi/package.json')).version")
+          npm install --no-save --force "@koromix/koffi-darwin-x64@$v"
       - run: npm run dist -- --mac
       - name: В обох збірках є локальне розпізнавання
         run: |

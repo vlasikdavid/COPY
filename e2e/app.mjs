@@ -431,7 +431,9 @@ await step('план: вставка між елементами, усі сла�
   await page.getByLabel('Назва для плану').fill('Перерва')
   await page.getByLabel('Хвилини').fill('7')
   await page.getByRole('button', { name: 'Зберегти' }).click()
-  assert.deepEqual(await items.locator('b').allInnerTexts(), ['Івана 3:16–17', 'Оголошення', 'Перерва', 'Довга пісня'])
+  await items.nth(2).getByText('Перерва').waitFor()
+  // textContent: рядок уже в списку, навіть якщо браузер ще не встиг його намалювати
+  assert.deepEqual(await items.locator('b').allTextContents(), ['Івана 3:16–17', 'Оголошення', 'Перерва', 'Довга пісня'])
   await items.first().locator('.row').click()
   await page.locator('.slide.in-range').first().click()
   // Вірші плану закінчилися: пробіл веде далі, крізь таймер до пісні
