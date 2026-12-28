@@ -12,6 +12,7 @@ on:
     tags: ['v*']
 permissions:
   contents: read
+  actions: read
 jobs:
   mac:
     if: inputs.system != 'windows'
@@ -19,6 +20,15 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+      - name: Порівняння зі збіркою 25 грудня
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for r in 51694879777 52206043983; do
+            id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$r/artifacts" --jq '.artifacts[]|select(.name=="Svitlo-mac").id')
+            mkdir -p /tmp/cmp/$r && gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > /tmp/cmp/$r/a.zip && unzip -qo /tmp/cmp/$r/a.zip -d /tmp/cmp/$r
+            REPORT=1 scripts/check-mac.sh /tmp/cmp/$r/*.dmg
+          done
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -43,6 +53,8 @@ jobs:
         env:
           APP: dist/mac-arm64/Svitlo.app/Contents/MacOS/Svitlo
           SHOTS: shots
+      - name: Встановлення з .dmg, підпис і запуск
+        run: scripts/check-mac.sh dist/*.dmg
       - uses: actions/upload-artifact@v4
         with:
           name: Svitlo-mac
