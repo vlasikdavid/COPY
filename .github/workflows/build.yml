@@ -111,9 +111,13 @@ jobs:
         with:
           name: screenshots-windows
           path: shots
-  # Лише після того, як усі перевірки пройшли на всіх системах.
+  # Лише після того, як пройшли всі перевірки вибраних систем.
+  # Windows можна випустити раніше: прогін mac із release пізніше додасть .dmg до того самого випуску.
   release:
-    if: inputs.release && inputs.system == 'обидві'
+    if: >-
+      !cancelled() && inputs.release
+      && (inputs.system == 'mac' || needs.windows.result == 'success')
+      && (inputs.system == 'windows' || (needs.mac.result == 'success' && needs['mac-intel'].result == 'success'))
     needs: [mac, mac-intel, windows]
     runs-on: ubuntu-latest
     permissions:
@@ -128,6 +132,8 @@ jobs:
       - name: Випуск
         env:
           GH_TOKEN: ${{ github.token }}
+          SYSTEM: ${{ inputs.system }}
         run: |
           v=v$(node -p "require('./package.json').version")
+          if [ "$SYSTEM" = mac ]; then gh release upload "$v" dist/*; exit; fi
           gh release create "$v" dist/* --target "$GITHUB_SHA" --title "Світло $v" --notes-file docs/release-notes.md
