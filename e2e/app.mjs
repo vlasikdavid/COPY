@@ -760,8 +760,13 @@ await step('перемикання мови інтерфейсу', async () => {
   await page.getByRole('radio', { name: 'English' }).click()
   await page.getByRole('heading', { name: 'Settings' }).waitFor()
   const cyrillic = async (where) => (await page.locator(where).innerText()).match(/[^\n]*[а-яіїєґ][^\n]*/gi)?.filter((l) => !/Українська|Світло|“Наступний слайд”|ПСАЛМОСПІВИ|Нова тема|Огієнко|Друга база|^(фото|море)$|Віра, надія, любов|Ім’я проповідника|^Заголовок$|колонка$|^Проповідь$|svitlo-e2e/.test(l)) ?? []
-  for (const tab of ['Slides', 'Bible', 'Songs', 'Screens', 'Listening', 'Audio', 'Keys', 'Data', 'General']) {
+  for (const tab of ['Bible', 'Songs', 'Screens', 'Listening', 'Audio', 'Keys', 'Data', 'General']) {
     await section(tab)
+    if (tab === 'Screens') {
+      await page.getByRole('radio', { name: 'Presenter screen' }).click()
+      assert.deepEqual(await cyrillic('.stage-blocks'), [], 'Presenter screen')
+      await page.getByRole('radio', { name: 'Main screen' }).click()
+    }
     assert.deepEqual(await cyrillic('dialog'), [], tab)
   }
   await shot(page, 'english')
@@ -852,8 +857,13 @@ await step('власні клавіші: тема, приспів, експор�
 })
 
 await step('налаштування діють: масштаб, розмір тексту, поля', async () => {
-  await openSettings('Слайди')
+  await openSettings('Екрани')
   await shot(page, 'settings-slides')
+  // Обидва екрани налаштовуються в одній вкладці
+  await page.getByRole('radio', { name: 'Екран для ведучих' }).click()
+  await page.locator('.stage-editor').waitFor()
+  await shot(page, 'settings-stage')
+  await page.getByRole('radio', { name: 'Головний екран' }).click()
   const words = page.locator('.monitor .slide-text .words, .monitor .el-text .words').first()
   await page.getByRole('radio', { name: 'Шторка' }).click()
   await page.keyboard.press('Escape')
@@ -863,7 +873,7 @@ await step('налаштування діють: масштаб, розмір т
   await page.getByRole('button', { name: /показати/ }).first().click()
   await page.waitForTimeout(600)
   const before = parseFloat(await words.evaluate((e) => getComputedStyle(e).fontSize))
-  await openSettings('Слайди')
+  await openSettings('Екрани')
   await page.getByLabel(/Найбільший шрифт/).fill('8')
   await page.keyboard.press('Escape')
   await page.waitForTimeout(300)

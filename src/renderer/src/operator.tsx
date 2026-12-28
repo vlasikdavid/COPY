@@ -802,7 +802,7 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
       {dialog?.kind === 'idle' && <IdleDialog lib={lib} save={save} addImages={importMedia} onClose={close} />}
       {dialog?.kind === 'timer' && <TimerDialog timer={live.timer} updateLive={update} onClose={close} />}
       {dialog?.kind === 'alert' && <AlertDialog live={live} updateLive={update} saved={lib.settings.savedAlerts} onSaved={(savedAlerts) => save({ settings: { ...lib.settings, savedAlerts } })} onClose={close} />}
-      {dialog?.kind === 'outputs' && <OutputsDialog outputs={outputs} setupStage={() => setDialog({ kind: 'settings', section: 'screens' })} onClose={close} />}
+      {dialog?.kind === 'outputs' && <OutputsDialog outputs={outputs} setup={(section) => setDialog({ kind: 'settings', section })} onClose={close} />}
       {dialog?.kind === 'settings' && (
         <SettingsDialog
           lib={lib} live={live} save={save} translations={translations} fail={fail} onClose={close}

@@ -1,4 +1,4 @@
-import { AppWindow, AudioLines, BookOpen, Database, Download, FolderInput, FolderOpen, Keyboard, Mic, MonitorUp, Music, Plus, Presentation, RotateCcw, SlidersHorizontal, Trash2, X } from 'lucide-react'
+import { AppWindow, AudioLines, BookOpen, Database, Download, FolderInput, FolderOpen, Keyboard, Mic, MonitorUp, Music, Plus, RotateCcw, SlidersHorizontal, Trash2, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { defaultSettings } from '../../shared/defaults'
 import { getLang, t } from '../../shared/i18n'
@@ -14,7 +14,7 @@ import { StageEditor } from './stage'
 import { TextStyle } from './textstyle'
 import { Check, Field, Modal, Segmented } from './ui'
 
-export type Section = 'general' | 'slides' | 'bible' | 'songs' | 'screens' | 'speech' | 'audio' | 'keys' | 'data'
+export type Section = 'general' | 'screens' | 'stage' | 'bible' | 'songs' | 'speech' | 'audio' | 'keys' | 'data'
 type Set = (p: Partial<Settings>) => void
 
 const MAC = navigator.userAgent.includes('Mac')
@@ -26,10 +26,9 @@ export const shortcut = (s: Settings, id: ActionId): string => {
 
 const sections = (): [Section, string, typeof Mic][] => [
   ['general', t('dialogs.tabGeneral'), SlidersHorizontal],
-  ['slides', t('set.slides'), Presentation],
+  ['screens', t('main.screens'), MonitorUp],
   ['bible', t('main.bible'), BookOpen],
   ['songs', t('main.songs'), Music],
-  ['screens', t('main.screens'), MonitorUp],
   ['speech', t('set.speech'), Mic],
   ['audio', t('set.audio'), AudioLines],
   ['keys', t('dialogs.tabKeys'), Keyboard],
@@ -57,15 +56,14 @@ export function SettingsDialog({ lib, live, save, section, setSection, translati
       <div className="settings">
         <nav aria-label={t('main.settings')}>
           {sections().map(([id, label, Icon]) => (
-            <button key={id} aria-current={section === id} onClick={() => setSection(id)}><Icon size={17} />{label}</button>
+            <button key={id} aria-current={section === id || (id === 'screens' && section === 'stage')} onClick={() => setSection(id)}><Icon size={17} />{label}</button>
           ))}
         </nav>
         <div className="settings-body">
           {section === 'general' && <General s={s} set={set} fail={fail} />}
-          {section === 'slides' && <Slides lib={lib} save={save} set={set} />}
+          {(section === 'screens' || section === 'stage') && <Screens lib={lib} save={save} set={set} live={live} show={section} setShow={setSection} openOutputs={openOutputs} />}
           {section === 'bible' && <Bible s={s} set={set} translations={translations} manage={openTranslations} />}
           {section === 'songs' && <Songs lib={lib} save={save} set={set} />}
-          {section === 'screens' && <Screens s={s} set={set} live={live} openOutputs={openOutputs} />}
           {section === 'speech' && <Speech s={s} set={set} fail={fail} />}
           {section === 'audio' && <Audio s={s} set={set} fail={fail} />}
           {section === 'keys' && <Keys lib={lib} set={set} fail={fail} />}
@@ -120,7 +118,7 @@ function General({ s, set, fail }: { s: Settings; set: Set; fail: (e: unknown) =
   )
 }
 
-function Slides({ lib, save, set }: { lib: Library; save: (p: Partial<Library>) => void; set: Set }) {
+function MainScreen({ lib, save, set }: { lib: Library; save: (p: Partial<Library>) => void; set: Set }) {
   const s = lib.settings
   const [target, setTarget] = useState<'songThemeId' | 'bibleThemeId'>('songThemeId')
   const theme = lib.themes.find((x) => x.id === s[target]) ?? lib.themes[0]
@@ -167,6 +165,14 @@ function Slides({ lib, save, set }: { lib: Library; save: (p: Partial<Library>) 
         {lib.media.map((m) => <option key={m.id} value={`m:${m.id}`}>{m.name}</option>)}
         {lib.themes.map((x) => <option key={x.id} value={x.id}>{themeName(x)}</option>)}
       </select>
+      <h3>{t('dialogs.obsCaptions')}</h3>
+      <Check label={t('dialogs.sendTextToObsOn')} checked={s.obs} onChange={(obs) => set({ obs })} />
+      {s.obs && (
+        <>
+          <Field label={t('dialogs.port')}><input type="number" min={1024} max={65535} defaultValue={s.obsPort} onBlur={(e) => { const p = Math.floor(Number(e.target.value)); if (p >= 1024 && p <= 65535 && p !== s.obsPort) set({ obsPort: p }) }} /></Field>
+          <p className="hint">{t('dialogs.inObsAddABrowser')} <code>http://localhost:{s.obsPort}/</code>{t('dialogs.size19201080TheBackground')} <code>?top</code>{t('dialogs.toTheAddressToPut')} <code>?plain</code>{t('dialogs.toRemoveTheBacking')}</p>
+        </>
+      )}
     </>
   )
 }
@@ -243,21 +249,20 @@ function Songs({ lib, save, set }: { lib: Library; save: (p: Partial<Library>) =
   )
 }
 
-function Screens({ s, set, live, openOutputs }: { s: Settings; live: LiveState; set: Set; openOutputs: () => void }) {
+/** Усе про екрани в одному місці: що куди виводити, вигляд для зали й вигляд для ведучих. */
+function Screens({ lib, save, set, live, show, setShow, openOutputs }: {
+  lib: Library; save: (p: Partial<Library>) => void; set: Set; live: LiveState
+  show: 'screens' | 'stage'; setShow: (s: 'screens' | 'stage') => void; openOutputs: () => void
+}) {
+  const s = lib.settings
   return (
     <>
-      <div className="tools"><button onClick={openOutputs}><AppWindow size={16} />{t('set.manageScreens')}</button></div>
-      <Check label={t('set.restoreOutputs')} checked={s.restoreOutputs} onChange={(restoreOutputs) => set({ restoreOutputs })} />
-      <h3>{t('set.stage')}</h3>
-      <StageEditor value={s.stage} live={live} onChange={(stage) => set({ stage })} />
-      <h3>{t('dialogs.obsCaptions')}</h3>
-      <Check label={t('dialogs.sendTextToObsOn')} checked={s.obs} onChange={(obs) => set({ obs })} />
-      {s.obs && (
-        <>
-          <Field label={t('dialogs.port')}><input type="number" min={1024} max={65535} defaultValue={s.obsPort} onBlur={(e) => { const p = Math.floor(Number(e.target.value)); if (p >= 1024 && p <= 65535 && p !== s.obsPort) set({ obsPort: p }) }} /></Field>
-          <p className="hint">{t('dialogs.inObsAddABrowser')} <code>http://localhost:{s.obsPort}/</code>{t('dialogs.size19201080TheBackground')} <code>?top</code>{t('dialogs.toTheAddressToPut')} <code>?plain</code>{t('dialogs.toRemoveTheBacking')}</p>
-        </>
-      )}
+      <div className="tools">
+        <button onClick={openOutputs}><AppWindow size={16} />{t('set.manageScreens')}</button>
+        <Check label={t('set.restoreOutputs')} checked={s.restoreOutputs} onChange={(restoreOutputs) => set({ restoreOutputs })} />
+      </div>
+      <Segmented label={t('main.screens')} value={show} onChange={setShow} options={[['screens', t('set.mainScreen')], ['stage', t('set.stage')]]} />
+      {show === 'screens' ? <MainScreen lib={lib} save={save} set={set} /> : <StageEditor value={s.stage} live={live} onChange={(stage) => set({ stage })} />}
     </>
   )
 }
