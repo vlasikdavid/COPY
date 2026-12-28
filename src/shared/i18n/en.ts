@@ -618,4 +618,13 @@ export const en: Record<Key, string> = {
   'det.seconds': '{p0} s',
   'det.minutes': '{p0} min',
   'det.never': 'Never',
+  'app.photos': 'Photos and screenshots',
+  'app.noHeic': 'Could not read the HEIC photo. Save it as JPEG or take a screenshot.',
+  'photo.button': 'Text from photo',
+  'photo.hint': 'Photos or screenshots of a song, one or several. You can also paste a screenshot: ⌘V or Ctrl+V. No internet needed.',
+  'photo.reading': 'Reading photo {p0} of {p1}…',
+  'photo.check': 'Done. Check the text against the photo: recognition can make mistakes.',
+  'photo.empty': 'Photos with no text found: {p0}. Try a sharper or larger picture.',
+  'photo.unreadable': 'Could not open the image.',
+  'photo.source': 'Photo {p0}',
 }

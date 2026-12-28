@@ -2,7 +2,7 @@ import { onLangChange, setLang, t } from '../shared/i18n'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
-import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, safeStorage, session, shell, systemPreferences } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, protocol, safeStorage, session, shell, systemPreferences } from 'electron'
 import { isWanted, isWantedBook } from '../shared/catalog'
 import { defaultSettings, emptyLive } from '../shared/defaults'
 import type { BibleFile, ImportedSong, ImportResult, ImportScan, Library, LiveState, MediaItem, OutputRole, Presentation, ScannedBible, SpeechEvent, TranslationInfo } from '../shared/types'
@@ -15,6 +15,7 @@ import { importFile, MEDIA_EXTENSIONS, removeFile, serve } from './media'
 import { closeOwner, lockOwner, markInstance, ownerAnswers } from './instance'
 import { migrate } from './migrate'
 import { ObsServer } from './obs'
+import { Ocr } from './ocr'
 import { Outputs } from './outputs'
 import { HeardSongs } from './heard-songs'
 import { readPresentation } from './import/presentation'
@@ -226,6 +227,22 @@ function start(): void {
       const { slides, empty } = await readPresentation(f)
       out.slides.push(...slides)
       out.empty += empty
+    }
+    return out
+  })
+  const ocr = new Ocr(app.isPackaged ? join(process.resourcesPath, 'ocr') : join(app.getAppPath(), 'vendor/ocr'))
+  ipcMain.handle('photo:read', (_e, png: ArrayBuffer) => ocr.read(new Uint8Array(png)))
+  ipcMain.handle('photo:pick', async () => {
+    const files = await pick(t('app.photos'), ['png', 'jpg', 'jpeg', 'webp', 'heic', 'heif', 'gif', 'bmp'], true)
+    // Порядок фото це порядок куплетів.
+    files.sort((a, b) => a.localeCompare(b, 'uk', { numeric: true }))
+    const out: { name: string; data: Uint8Array }[] = []
+    for (const f of files) {
+      // Фото з iPhone (HEIC) Chromium не читає, а система вміє.
+      const data = /\.hei[cf]$/i.test(f)
+        ? await nativeImage.createThumbnailFromPath(f, { width: 2600, height: 2600 }).then((x) => x.toPNG(), () => { throw new Error(t('app.noHeic')) })
+        : readFileSync(f)
+      out.push({ name: basename(f, extname(f)), data })
     }
     return out
   })

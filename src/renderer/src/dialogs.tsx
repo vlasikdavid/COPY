@@ -1,6 +1,6 @@
 import { getLang, t } from '../../shared/i18n'
-import { Copy, FolderInput, ImagePlus, Monitor, Plus, SplitSquareVertical, Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { Camera, Copy, FolderInput, ImagePlus, Monitor, Plus, SplitSquareVertical, Trash2 } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { EXPECTED } from '../../shared/catalog'
 import { looksLikeSong, structureSong } from '../../shared/songtext'
 import { parseSong } from '../../shared/text'
@@ -8,6 +8,7 @@ import { pauseTimer, resetTimer, startTimer } from '../../shared/timer'
 import type { Alert, Background, BibleStats, ImportResult, ImportScan, Library, License, LiveState, MediaItem, OutputRole, OutputsState, PlanItem, Song, Theme, Timer, TranslationInfo } from '../../shared/types'
 import { resolveTheme, themeName } from './deck'
 import { AlertView, Thumb, TimerText } from './slides'
+import { preparePhoto } from './photo'
 import { TextStyle } from './textstyle'
 import { Check, Empty, Field, Modal, Segmented } from './ui'
 
@@ -25,7 +26,51 @@ export function SongDialog({ song, start, lib, onSave, onDelete, onClose }: {
 }) {
   const [draft, setDraft] = useState<Song>(song ?? { id: crypto.randomUUID(), title: '', author: '', text: '', themeId: null, ...start })
   const set = (p: Partial<Song>): void => setDraft((d) => ({ ...d, ...p }))
-  const ready = draft.title.trim() !== '' && parseSong(draft.text).length > 0
+  const [photos, setPhotos] = useState<string[]>([])
+  const [reading, setReading] = useState<[done: number, all: number] | null>(null)
+  const [photoNote, setPhotoNote] = useState<{ text: string; bad: boolean } | null>(null)
+  /** Текст із кожного фото додається в кінець: довга пісня часто займає кілька скриншотів. */
+  const readPhotos = async (blobs: Blob[]): Promise<void> => {
+    if (!blobs.length || reading) return
+    setPhotoNote(null)
+    let empty = 0
+    try {
+      for (const [i, blob] of blobs.entries()) {
+        setReading([i, blobs.length])
+        const { image, preview } = await preparePhoto(blob)
+        setPhotos((l) => [...l, preview])
+        const { title, text } = await window.svitlo.readPhoto(image)
+        if (!text) {
+          empty++
+          continue
+        }
+        setDraft((d) => ({ ...d, title: d.title.trim() ? d.title : title || text.split('\n').find((x) => x && !/^\[/.test(x))!.replace(/[\s,;:–—-]+$/, ''), text: structureSong([d.text.trim(), text].filter(Boolean).join('\n\n')) }))
+      }
+      setPhotoNote(empty ? { text: t('photo.empty', { p0: empty }), bad: true } : { text: t('photo.check'), bad: false })
+    } catch (e) {
+      setPhotoNote({ text: (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), bad: true })
+    } finally {
+      setReading(null)
+    }
+  }
+  const pickPhotos = (): void => void window.svitlo.pickPhotos().then(
+    (l) => readPhotos(l.map((x) => new Blob([x.data as Uint8Array<ArrayBuffer>]))),
+    (e: Error) => setPhotoNote({ text: e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), bad: true })
+  )
+  // Скриншот із буфера можна вставити будь-де в цьому вікні.
+  const readRef = useRef(readPhotos)
+  readRef.current = readPhotos
+  useEffect(() => {
+    const paste = (e: ClipboardEvent): void => {
+      const images = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/'))
+      if (!images.length || e.clipboardData!.getData('text/plain')) return
+      e.preventDefault()
+      void readRef.current(images)
+    }
+    window.addEventListener('paste', paste)
+    return () => window.removeEventListener('paste', paste)
+  }, [])
+  const ready = !reading && draft.title.trim() !== '' && parseSong(draft.text).length > 0
   const dirty = JSON.stringify(draft) !== JSON.stringify(song) && (!!song || !!draft.title || !!draft.text)
   const close = async (): Promise<void> => { if (!dirty || (await window.svitlo.confirm(t('dialogs.closeWithoutSaving'), t('main.close')))) onClose() }
   return (
@@ -52,6 +97,12 @@ export function SongDialog({ song, start, lib, onSave, onDelete, onClose }: {
           </select>
         </Field>
       </div>
+      <div className="tools">
+        <button disabled={!!reading} onClick={pickPhotos}><Camera size={16} />{t('photo.button')}</button>
+        <span className="hint">{reading ? t('photo.reading', { p0: reading[0] + 1, p1: reading[1] }) : t('photo.hint')}</span>
+      </div>
+      {photoNote && <p role="status" className={photoNote.bad ? 'speech-error' : 'key-note'}>{photoNote.text}</p>}
+      <div className={photos.length ? 'with-photos' : undefined}>
       <Field label={t('library.text')}>
         <textarea rows={16} value={draft.text} placeholder={t('dialogs.verse1FirstLineSecond')} onChange={(e) => set({ text: e.target.value })}
           onPaste={(e) => {
@@ -64,6 +115,8 @@ export function SongDialog({ song, start, lib, onSave, onDelete, onClose }: {
           }}
         />
       </Field>
+      {photos.length > 0 && <div className="song-photos">{photos.map((src, i) => <img key={i} src={src} alt={t('photo.source', { p0: i + 1 })} />)}</div>}
+      </div>
       <div className="tools"><button disabled={!draft.text.trim()} onClick={() => set({ text: structureSong(draft.text) })}><SplitSquareVertical size={16} />{t('song.split')}</button><span className="hint">{t('song.splitHint')}</span></div>
       <p className="hint">{t('dialogs.anEmptyLineStartsA', { p0: parseSong(draft.text).length })}</p>
     </Modal>

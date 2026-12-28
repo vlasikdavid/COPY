@@ -6,12 +6,19 @@ directories:
 files:
   - out/**
   - package.json
+  # У Node працює повне ядро в трьох варіантах для різних процесорів; решта файлів займає 30 МБ
+  - '!node_modules/tesseract.js-core/*-lstm.*'
+  - '!node_modules/tesseract.js-core/*.wasm.js'
+  - '!node_modules/tesseract.js/dist/**'
 extraResources:
   - from: resources/bibles
     to: bibles
   # Локальне розпізнавання мови; завантажує scripts/fetch-vosk.mjs
   - from: vendor/vosk/${os}
     to: vosk
+  # Мовні дані для тексту з фото (Apache-2.0)
+  - from: vendor/ocr
+    to: ocr
 # koffi має готові файли для кожної системи: збирати його з коду не треба.
 npmRebuild: false
 artifactName: ${productName}-${version}-${os}-${arch}.${ext}

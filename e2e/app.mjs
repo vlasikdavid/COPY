@@ -476,6 +476,29 @@ await step('повний текст пісні розбивається сам',
   assert.equal(await page.locator('.slide').count(), 4)
 })
 
+await step('текст пісні з фото і вставленого скриншота', async () => {
+  const fixture = (name) => fileURLToPath(new URL(`fixtures/${name}`, import.meta.url))
+  const text = page.locator('dialog textarea')
+  await page.getByRole('button', { name: 'Нова пісня' }).click()
+  await pick(app, [fixture('song-dark.png')])
+  await page.getByRole('button', { name: 'Текст із фото' }).click()
+  await page.getByText('Звірте текст із фото').waitFor({ timeout: 40_000 })
+  assert.equal(await page.getByLabel('Назва').inputValue(), 'Боже великий, єдиний')
+  assert.equal(await text.inputValue(), '[Куплет 1]\nБоже великий, єдиний,\nНам Україну храни,\nВолі і світу промінням\nТи її осіни.\n\n[Приспів]\nСвітлом науки і знання\nНас, дітей, просвіти,\nВ чистій любові до краю,\nТи нас, Боже, зрости.')
+  await shot(page, 'photo')
+  // Другий знімок із буфера додається в кінець. Ті самі куплети стають мітками без тексту
+  await page.evaluate((b64) => {
+    const data = new DataTransfer()
+    data.items.add(new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], 'x.jpg', { type: 'image/jpeg' }))
+    document.querySelector('dialog textarea').dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+  }, readFileSync(fixture('song-photo.jpg')).toString('base64'))
+  await page.locator('.song-photos img').nth(1).waitFor()
+  await page.getByText('Звірте текст із фото').waitFor({ timeout: 40_000 })
+  assert.match(await text.inputValue(), /зрости\.\n\n\[Куплет 1\]\n\n\[Приспів\]$/)
+  await page.getByRole('button', { name: 'Скасувати' }).click()
+  await page.locator('dialog').waitFor({ state: 'detached' })
+})
+
 await step('запис звуку: файл правильної тривалості', async () => {
   const rec = join(dir, 'записи')
   mkdirSync(rec)

@@ -474,6 +474,10 @@ export interface SvitloApi {
   /** Презентація PPTX або PDF, чи зображення слайдів. null: скасовано */
   /** Esc у вікні виводу */
   onEscape(cb: () => void): () => void
+  /** Вибір фото чи скриншотів. Порожньо: скасовано */
+  pickPhotos(): Promise<{ name: string; data: Uint8Array }[]>
+  /** Текст із підготовленого зображення PNG */
+  readPhoto(png: ArrayBuffer): Promise<{ title: string; text: string }>
   importPresentation(): Promise<Presentation | null>
   exportKeys(keys: KeyMap): Promise<string | null>
   importKeys(): Promise<KeyMap | null>
