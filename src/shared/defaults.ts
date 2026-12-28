@@ -1,3 +1,4 @@
+import { stagePreset } from './stage'
 import { defaultTimer } from './timer'
 import type { Library, LiveState, Settings, Theme } from './types'
 
@@ -73,7 +74,7 @@ export const defaultSettings: Settings = {
   thumbSize: 230,
   restoreOutputs: true,
   layout: { margin: 3.5, maxSize: 24, lineHeight: 1.22 },
-  stage: { clock: true, timer: true, next: true },
+  stage: stagePreset('standard'),
   showReference: true,
   showTranslation: true,
   verseNumbers: true,

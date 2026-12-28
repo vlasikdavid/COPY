@@ -1,4 +1,5 @@
 import type { KeyMap } from './keys'
+import type { StageOptions } from './stage'
 
 export interface Song {
   id: string
@@ -242,12 +243,6 @@ export interface SlideLayout {
   lineHeight: number
 }
 
-export interface StageOptions {
-  clock: boolean
-  timer: boolean
-  next: boolean
-}
-
 export interface Library {
   songs: Song[]
   media: MediaItem[]
@@ -323,6 +318,8 @@ export interface Timer {
 
 export interface LiveState {
   key: string | null
+  /** Назва відкритого: для екрана ведучих */
+  title?: string
   slide: Slide | null
   /** Фон, який лишається на екрані, коли тексту немає */
   backdrop: Backdrop | null

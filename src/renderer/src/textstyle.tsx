@@ -19,22 +19,28 @@ function useFonts(): string[] {
   return fonts
 }
 
-export function TextStyle({ theme, set }: { theme: Theme; set: (p: Partial<Theme>) => void }) {
+export function FontSelect({ value, onChange }: { value: string; onChange: (font: string) => void }) {
   const fonts = useFonts()
+  const custom = !['sans', 'serif'].includes(value)
+  return (
+    <Field label={t('dialogs.font')}>
+      <select aria-label={t('dialogs.font')} value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="sans">{t('style.golos')}</option>
+        <option value="serif">{t('style.literata')}</option>
+        {custom && !fonts.includes(value) && <option value={value}>{value}</option>}
+        {fonts.map((f) => <option key={f} value={f}>{f}</option>)}
+      </select>
+    </Field>
+  )
+}
+
+export function TextStyle({ theme, set }: { theme: Theme; set: (p: Partial<Theme>) => void }) {
   const weight = theme.weight ?? (theme.bold ? 700 : 450)
   const shadow = theme.shadow ?? 0
-  const custom = !['sans', 'serif'].includes(theme.font)
   return (
     <>
       <div className="columns">
-        <Field label={t('dialogs.font')}>
-          <select aria-label={t('dialogs.font')} value={theme.font} onChange={(e) => set({ font: e.target.value })}>
-            <option value="sans">{t('style.golos')}</option>
-            <option value="serif">{t('style.literata')}</option>
-            {custom && !fonts.includes(theme.font) && <option value={theme.font}>{theme.font}</option>}
-            {fonts.map((f) => <option key={f} value={f}>{f}</option>)}
-          </select>
-        </Field>
+        <FontSelect value={theme.font} onChange={(font) => set({ font })} />
         <Field label={t('style.weight', { p0: weight })}><input type="range" min={300} max={900} step={50} value={weight} onChange={(e) => set({ weight: Number(e.target.value), bold: Number(e.target.value) >= 600 })} /></Field>
       </div>
       <Check label={t('dialogs.textFillsTheSlide')} checked={theme.fill ?? true} onChange={(fill) => set({ fill })} />

@@ -350,7 +350,7 @@ export function AlertDialog({ live, saved, onSaved, updateLive, onClose }: {
   )
 }
 
-export function OutputsDialog({ outputs, onClose }: { outputs: OutputsState; onClose: () => void }) {
+export function OutputsDialog({ outputs, setupStage, onClose }: { outputs: OutputsState; setupStage: () => void; onClose: () => void }) {
   const others = outputs.displays.filter((d) => !d.operator)
   return (
     <Modal title={t('main.screens')} onClose={onClose}>
@@ -385,6 +385,7 @@ export function OutputsDialog({ outputs, onClose }: { outputs: OutputsState; onC
           </li>
         ))}
       </ul>
+      <button onClick={setupStage}>{t('stage.setup')}</button>
       <button onClick={() => void window.svitlo.toggleOutputWindow()}>{outputs.windowOpen ? t('dialogs.closeTheOutputWindow') : t('dialogs.openOutputInAWindow')}</button>
       <p className="hint">{t('dialogs.theOutputWindowIsHandy')}</p>
     </Modal>

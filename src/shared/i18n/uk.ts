@@ -626,6 +626,23 @@ export const uk = {
   'photo.empty': 'Фото без розпізнаного тексту: {p0}. Спробуйте чіткіший або більший знімок.',
   'photo.unreadable': 'Не вдалося відкрити зображення.',
   'photo.source': 'Фото {p0}',
+  'stage.setup': 'Налаштувати екран для ведучих',
+  'stage.hint': 'Перетягуйте блоки мишею, розмір змінюйте за кутик. Ведучі бачать зміни одразу.',
+  'stage.presets': 'Готові розкладки',
+  'stage.blocks': 'Блоки екрана',
+  'stage.standard': 'Звичайна',
+  'stage.side': '«Далі» збоку',
+  'stage.big': 'Лише великий текст',
+  'stage.timer': 'Великий таймер',
+  'stage.now': 'Поточний текст',
+  'stage.title': 'Місце або назва',
+  'stage.sampleTitle': 'Івана 3:16',
+  'stage.show': 'Показувати: {p0}',
+  'stage.size': 'Розмір тексту: {p0}%',
+  'stage.sizeAuto': 'Розмір тексту: найбільший, що вміщається',
+  'stage.fill': 'Підкладка',
+  'stage.whole': 'Увесь екран для ведучих',
+  'stage.seconds': 'Секунди на годиннику',
 }
 
 export type Key = keyof typeof uk

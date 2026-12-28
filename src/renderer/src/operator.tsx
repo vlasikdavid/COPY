@@ -244,7 +244,7 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
   const show = (i: number): void => {
     const s = deck?.slides[i]
     if (!s) return
-    const shown = { key: s.key, next: deck.slides[i + 1]?.slide ?? null, black: false, blackout: false }
+    const shown = { key: s.key, title: s.source ? planTitle(lib, s.source) : deck.title, next: deck.slides[i + 1]?.slide ?? null, black: false, blackout: false }
     if (s.timer) {
       update({ ...shown, slide: null, backdrop: backgroundOf(s.slide), timer: startTimer({ ...defaultTimer, ...s.timer, onScreen: true, color: s.slide.type === 'text' ? s.slide.theme.textColor : undefined }, Date.now()) })
     } else {
@@ -796,10 +796,10 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
       {dialog?.kind === 'idle' && <IdleDialog lib={lib} save={save} addImages={importMedia} onClose={close} />}
       {dialog?.kind === 'timer' && <TimerDialog timer={live.timer} updateLive={update} onClose={close} />}
       {dialog?.kind === 'alert' && <AlertDialog live={live} updateLive={update} saved={lib.settings.savedAlerts} onSaved={(savedAlerts) => save({ settings: { ...lib.settings, savedAlerts } })} onClose={close} />}
-      {dialog?.kind === 'outputs' && <OutputsDialog outputs={outputs} onClose={close} />}
+      {dialog?.kind === 'outputs' && <OutputsDialog outputs={outputs} setupStage={() => setDialog({ kind: 'settings', section: 'screens' })} onClose={close} />}
       {dialog?.kind === 'settings' && (
         <SettingsDialog
-          lib={lib} save={save} translations={translations} fail={fail} onClose={close}
+          lib={lib} live={live} save={save} translations={translations} fail={fail} onClose={close}
           section={dialog.section} setSection={(section) => setDialog({ kind: 'settings', section })}
           importFolder={() => void importFrom('folder')}
           openOutputs={() => setDialog({ kind: 'outputs' })}

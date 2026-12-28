@@ -10,6 +10,7 @@ import { planTitle, themeFor, themeName } from './deck'
 import { langName } from './dialogs'
 import { captureAudio } from './listening'
 import { LiveView } from './slides'
+import { StageEditor } from './stage'
 import { TextStyle } from './textstyle'
 import { Check, Field, Modal, Segmented } from './ui'
 
@@ -35,8 +36,9 @@ const sections = (): [Section, string, typeof Mic][] => [
   ['data', t('set.data'), Database]
 ]
 
-export function SettingsDialog({ lib, save, section, setSection, translations, importFolder, openOutputs, openTranslations, onRestored, fail, onClose }: {
+export function SettingsDialog({ lib, live, save, section, setSection, translations, importFolder, openOutputs, openTranslations, onRestored, fail, onClose }: {
   lib: Library
+  live: LiveState
   save: (patch: Partial<Library>) => void
   section: Section
   setSection: (s: Section) => void
@@ -63,7 +65,7 @@ export function SettingsDialog({ lib, save, section, setSection, translations, i
           {section === 'slides' && <Slides lib={lib} save={save} set={set} />}
           {section === 'bible' && <Bible s={s} set={set} translations={translations} manage={openTranslations} />}
           {section === 'songs' && <Songs lib={lib} save={save} set={set} />}
-          {section === 'screens' && <Screens s={s} set={set} openOutputs={openOutputs} />}
+          {section === 'screens' && <Screens s={s} set={set} live={live} openOutputs={openOutputs} />}
           {section === 'speech' && <Speech s={s} set={set} fail={fail} />}
           {section === 'audio' && <Audio s={s} set={set} fail={fail} />}
           {section === 'keys' && <Keys lib={lib} set={set} fail={fail} />}
@@ -210,16 +212,13 @@ function Songs({ lib, save, set }: { lib: Library; save: (p: Partial<Library>) =
   )
 }
 
-function Screens({ s, set, openOutputs }: { s: Settings; set: Set; openOutputs: () => void }) {
-  const stage = (p: Partial<Settings['stage']>): void => set({ stage: { ...s.stage, ...p } })
+function Screens({ s, set, live, openOutputs }: { s: Settings; live: LiveState; set: Set; openOutputs: () => void }) {
   return (
     <>
       <div className="tools"><button onClick={openOutputs}><AppWindow size={16} />{t('set.manageScreens')}</button></div>
       <Check label={t('set.restoreOutputs')} checked={s.restoreOutputs} onChange={(restoreOutputs) => set({ restoreOutputs })} />
       <h3>{t('set.stage')}</h3>
-      <Check label={t('set.stageClock')} checked={s.stage.clock} onChange={(clock) => stage({ clock })} />
-      <Check label={t('set.stageTimer')} checked={s.stage.timer} onChange={(timer) => stage({ timer })} />
-      <Check label={t('set.stageNext')} checked={s.stage.next} onChange={(next) => stage({ next })} />
+      <StageEditor value={s.stage} live={live} onChange={(stage) => set({ stage })} />
       <h3>{t('dialogs.obsCaptions')}</h3>
       <Check label={t('dialogs.sendTextToObsOn')} checked={s.obs} onChange={(obs) => set({ obs })} />
       {s.obs && (

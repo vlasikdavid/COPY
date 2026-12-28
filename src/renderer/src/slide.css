@@ -153,42 +153,13 @@
 .screen-timer.over { color: #ff8a80; }
 
 .confidence {
-  position: fixed;
-  inset: 0;
-  display: grid;
-  grid-template-rows: auto 1fr auto;
-  gap: 3vh;
-  padding: 4vh 4vw;
-  background: #000;
-  color: #fff;
-  font-family: 'Golos Text Variable', sans-serif;
-}
-.confidence header {
-  display: flex;
-  justify-content: space-between;
-  font: 600 7vh/1 'Golos Text Variable', sans-serif;
-  font-variant-numeric: tabular-nums;
-}
-.confidence .now {
   position: relative;
-  min-height: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
   container-type: size;
 }
-.confidence .slide-text { inset: 0; }
-.confidence .then {
-  white-space: pre-line;
-  font-size: 5vh;
-  line-height: 1.25;
-  color: #f2b84b;
-  max-height: 26vh;
-  overflow: hidden;
-  border-top: 2px solid #444;
-  padding-top: 2vh;
-}
-.confidence .note {
-  position: fixed;
-  inset: auto 0 0;
-  padding: 2vh 4vw;
-  font-size: 6vh;
-  font-weight: 700;
-}
+.stage-block { position: absolute; overflow: hidden; container-type: size; font-variant-numeric: tabular-nums; }
+.stage-block.message { z-index: 1; }
+.stage-block .words { text-wrap: wrap; }
+.confidence > .black { z-index: 2; }

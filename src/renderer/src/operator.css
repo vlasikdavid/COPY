@@ -366,3 +366,14 @@ progress { width: 240px; accent-color: var(--accent); vertical-align: middle; }
 .with-photos { display: grid; grid-template-columns: minmax(0, 1fr) 270px; gap: 16px; }
 .song-photos { display: grid; gap: 8px; align-content: start; max-height: 420px; overflow-y: auto; margin-top: 24px; }
 .song-photos img { width: 100%; border-radius: 6px; }
+.stage-editor { position: relative; aspect-ratio: 16 / 9; border-radius: 6px; outline: 1px solid var(--line); touch-action: none; }
+.stage-editor .confidence { border-radius: 6px; }
+.stage-editor .handle { border-color: rgb(255 255 255 / 0.25); }
+.stage-editor .handle.on { border-color: var(--accent); }
+.stage-editor .grip { right: 0; bottom: 0; }
+.stage-blocks { display: flex; flex-wrap: wrap; gap: 6px; }
+.stage-blocks button { min-height: 30px; font-size: 13px; }
+.stage-blocks .off { opacity: 0.55; }
+.stage-blocks [aria-checked='true'] { box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--accent); opacity: 1; }
+/* Перегляд лишається перед очима, доки змінюють кольори й розміри нижче. */
+.settings-body .stage-editor { position: sticky; top: -2px; z-index: 3; width: min(100%, 540px); box-shadow: 0 0 0 8px var(--panel), 130px 0 0 8px var(--panel); }

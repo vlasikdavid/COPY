@@ -366,7 +366,7 @@ await step('другий екран: зала і сцена', async () => {
     const w = await opened
     await w.locator(sel).getByText(/grace|довгий/i).first().waitFor()
     await w.waitForTimeout(500)
-    await inside(w.locator('.slide-text').last(), role)
+    await inside(w.locator(role === 'stage' ? '.now .slide-text' : '.slide-text').last(), role)
     await shot(w, `display-${role}`)
   }
   if (process.platform === 'linux') {
@@ -374,6 +374,33 @@ await step('другий екран: зала і сцена', async () => {
     assert.ok(b.some((r) => r.width === 1280 && r.height === 720), JSON.stringify(b))
   }
   await shot(page, 'displays')
+  // Екран ведучих змінюється одразу: розкладка, перетягування, колір, приховування блока
+  const stage = app.windows().find((w) => w.url().endsWith('#stage'))
+  await page.getByRole('button', { name: 'Налаштувати екран для ведучих' }).click()
+  const left = (sel) => stage.evaluate((q) => { const e = document.querySelector(q); return e && Math.round((e.getBoundingClientRect().left / innerWidth) * 100) }, sel)
+  await page.getByRole('button', { name: '«Далі» збоку' }).click()
+  await stage.waitForFunction(() => document.querySelector('.stage-block.next')?.style.left === '65%')
+  const handle = page.locator('[data-block=clock]')
+  await handle.scrollIntoViewIfNeeded()
+  const at = await handle.boundingBox()
+  const area = await page.locator('.stage-editor').boundingBox()
+  await page.mouse.move(at.x + 10, at.y + 8)
+  await page.mouse.down()
+  await page.mouse.move(at.x + 10 + area.width * 0.4, at.y + 8, { steps: 5 })
+  await page.mouse.up()
+  await stage.waitForFunction(() => document.querySelector('.stage-block.clock')?.style.left === '43%')
+  assert.equal(await left('.stage-block.clock'), 43)
+  await page.getByRole('radio', { name: 'Поточний текст' }).click()
+  await page.getByLabel('Колір тексту').fill('#00ff00')
+  await stage.waitForFunction(() => getComputedStyle(document.querySelector('.now .slide-text')).color === 'rgb(0, 255, 0)')
+  await inside(stage.locator('.now .slide-text'), 'сцена збоку')
+  await shot(page, 'stage-editor')
+  await shot(stage, 'stage-side')
+  await page.getByRole('radio', { name: 'Годинник' }).click()
+  await page.getByLabel('Показувати: Годинник').uncheck()
+  await stage.locator('.stage-block.clock').waitFor({ state: 'detached' })
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Екрани', exact: true }).click()
   await select.selectOption('')
   await page.keyboard.press('Escape')
 })
@@ -708,7 +735,7 @@ await step('перемикання мови інтерфейсу', async () => {
   await page.getByRole('button', { name: 'Налаштування', exact: true }).click()
   await page.getByRole('radio', { name: 'English' }).click()
   await page.getByRole('heading', { name: 'Settings' }).waitFor()
-  const cyrillic = async (where) => (await page.locator(where).innerText()).match(/[^\n]*[а-яіїєґ][^\n]*/gi)?.filter((l) => !/Українська|Світло|“Наступний слайд”|ПСАЛМОСПІВИ|Нова тема|Огієнко|Друга база|^(фото|море)$|svitlo-e2e/.test(l)) ?? []
+  const cyrillic = async (where) => (await page.locator(where).innerText()).match(/[^\n]*[а-яіїєґ][^\n]*/gi)?.filter((l) => !/Українська|Світло|“Наступний слайд”|ПСАЛМОСПІВИ|Нова тема|Огієнко|Друга база|^(фото|море)$|Віра, надія, любов|Ім’я проповідника|^Заголовок$|колонка$|^Проповідь$|svitlo-e2e/.test(l)) ?? []
   for (const tab of ['Slides', 'Bible', 'Songs', 'Screens', 'Listening', 'Audio', 'Keys', 'Data', 'General']) {
     await section(tab)
     assert.deepEqual(await cyrillic('dialog'), [], tab)
