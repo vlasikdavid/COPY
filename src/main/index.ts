@@ -109,7 +109,8 @@ function start(): void {
     () => store.data.settings.outputs,
     (list) => void store.save({ settings: { ...store.data.settings, outputs: list } }),
     () => broadcast('outputs', outputs.state()),
-    () => store.data.settings.restoreOutputs
+    () => store.data.settings.restoreOutputs,
+    () => operator?.webContents.send('escape')
   )
 
   protocol.handle('svitlo-media', (request) => serve(mediaDir, request))

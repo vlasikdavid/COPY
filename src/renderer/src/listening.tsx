@@ -215,6 +215,22 @@ export function useListening(settings: Settings, onAuto: (d: Detection) => void,
     []
   )
 
+  // Непотрібні пропозиції зникають самі. Доки курсор на картці, нічого не зникає: інакше кнопка втекла б з-під руки.
+  useEffect(() => {
+    const ms = settings.detectionSeconds * 1000
+    if (!ms) return
+    const id = setInterval(() => {
+      if (document.querySelector('.found:hover')) return
+      const now = Date.now()
+      if (board.current.expire(now, ms)) setFound(board.current.items)
+      setSongs((l) => {
+        const left = l.filter((x) => now - (songSeen.current.get(x.songId) ?? 0) < ms)
+        return left.length === l.length ? l : left
+      })
+    }, 1000)
+    return () => clearInterval(id)
+  }, [settings.detectionSeconds])
+
   const attempt = useRef(0)
   const stop = useCallback(() => {
     attempt.current++

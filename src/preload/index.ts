@@ -31,6 +31,7 @@ const api: SvitloApi = {
   recordAudio: (pcm) => ipcRenderer.send('record:audio', pcm),
   stopRecording: () => ipcRenderer.invoke('record:stop'),
   onRecordFailed: (cb) => listen('record-failed', cb),
+  onEscape: (cb) => listen('escape', cb),
   importPresentation: () => ipcRenderer.invoke('presentation:import'),
   exportKeys: (keys) => ipcRenderer.invoke('keys:export', keys),
   importKeys: () => ipcRenderer.invoke('keys:import'),

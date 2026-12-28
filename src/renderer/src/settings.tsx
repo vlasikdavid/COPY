@@ -126,8 +126,12 @@ function Slides({ lib, save, set }: { lib: Library; save: (p: Partial<Library>) 
       <Field label={t('set.margin', { p0: s.layout.margin })}><input type="range" min={1} max={15} step={0.5} value={s.layout.margin} onChange={(e) => layout({ margin: Number(e.target.value) })} /></Field>
       <Field label={t('set.lineHeight', { p0: s.layout.lineHeight })}><input type="range" min={1} max={1.8} step={0.02} value={s.layout.lineHeight} onChange={(e) => layout({ lineHeight: Number(e.target.value) })} /></Field>
       <h3>{t('set.idle')}</h3>
-      <select aria-label={t('set.idle')} value={s.idleThemeId ?? ''} onChange={(e) => set({ idleThemeId: e.target.value || null })}>
+      <select
+        aria-label={t('set.idle')} value={s.idleMediaId ? `m:${s.idleMediaId}` : (s.idleThemeId ?? '')}
+        onChange={(e) => { const v = e.target.value; set(v.startsWith('m:') ? { idleMediaId: v.slice(2) } : { idleMediaId: null, idleThemeId: v || null }) }}
+      >
         <option value="">{t('set.idleNone')}</option>
+        {lib.media.map((m) => <option key={m.id} value={`m:${m.id}`}>{m.name}</option>)}
         {lib.themes.map((x) => <option key={x.id} value={x.id}>{themeName(x)}</option>)}
       </select>
     </>
@@ -356,6 +360,12 @@ function Speech({ s, set, fail }: { s: Settings; set: Set; fail: (e: unknown) =>
       )}
       <Check label={t('det.quotes')} disabled={s.speechMode === 'off'} checked={s.quoteSuggest} onChange={(quoteSuggest) => set({ quoteSuggest })} />
       <Check label={t('det.songSuggest')} disabled={s.speechMode === 'off'} checked={s.songSuggest} onChange={(songSuggest) => set({ songSuggest })} />
+      <Field label={t('det.expire')}>
+        <select aria-label={t('det.expire')} disabled={s.speechMode === 'off'} value={s.detectionSeconds} onChange={(e) => set({ detectionSeconds: Number(e.target.value) })}>
+          {[15, 30, 45, 60, 90, 120, 180, 300, 600].map((n) => <option key={n} value={n}>{n < 60 ? t('det.seconds', { p0: n }) : t('det.minutes', { p0: n / 60 })}</option>)}
+          <option value={0}>{t('det.never')}</option>
+        </select>
+      </Field>
       <Check label={t('det.hold')} disabled={s.speechMode === 'off'} checked={s.holdDuringSong} onChange={(holdDuringSong) => set({ holdDuringSong })} />
       <Check label={t('set.voice')} checked={s.voiceCommands} onChange={(voiceCommands) => set({ voiceCommands })} />
       <p className="hint">{t('set.voiceHint')}</p>

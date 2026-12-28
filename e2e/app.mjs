@@ -292,6 +292,29 @@ await step('медіа: зображення, відео, відео як фон
   assert.ok(await output.evaluate(() => window.__bg.isConnected), 'фон не має перезапускатися між куплетами')
 })
 
+await step('Esc прибирає текст навіть із поля пошуку, видно просту фотографію', async () => {
+  await page.getByRole('button', { name: 'Загальний фон' }).click()
+  await page.locator('.idle-grid').getByRole('button', { name: 'фото' }).click()
+  await shot(page, 'idle')
+  await page.keyboard.press('Escape')
+  await page.locator('dialog').waitFor({ state: 'detached' })
+  // Esc лише закрив вікно, текст лишився
+  await live().getByText('Twas grace').waitFor()
+  await page.keyboard.press('F4')
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Пошук у Біблії')
+  await page.keyboard.press('Escape')
+  await live().waitFor({ state: 'detached' })
+  await output.waitForFunction(() => document.querySelector('[data-live-bg] img')?.naturalWidth === 1280)
+  await shot(page, 'escape')
+  await page.keyboard.press('F6')
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Пошук пісень')
+  await page.keyboard.press('F5')
+  await live().getByText('Twas grace').waitFor()
+  await page.keyboard.press('F3')
+  await page.getByRole('combobox', { name: 'Швидкий пошук' }).waitFor()
+  await page.keyboard.press('Escape')
+})
+
 await step('шрифт, жирність і тінь: видно в темі ще до показу', async () => {
   await page.getByRole('button', { name: 'Теми' }).click()
   const words = page.locator('.theme-form .words')
@@ -662,7 +685,7 @@ await step('перемикання мови інтерфейсу', async () => {
   await page.getByRole('button', { name: 'Налаштування', exact: true }).click()
   await page.getByRole('radio', { name: 'English' }).click()
   await page.getByRole('heading', { name: 'Settings' }).waitFor()
-  const cyrillic = async (where) => (await page.locator(where).innerText()).match(/[^\n]*[а-яіїєґ][^\n]*/gi)?.filter((l) => !/Українська|Світло|“Наступний слайд”|ПСАЛМОСПІВИ|Нова тема|Огієнко|Друга база|svitlo-e2e/.test(l)) ?? []
+  const cyrillic = async (where) => (await page.locator(where).innerText()).match(/[^\n]*[а-яіїєґ][^\n]*/gi)?.filter((l) => !/Українська|Світло|“Наступний слайд”|ПСАЛМОСПІВИ|Нова тема|Огієнко|Друга база|^(фото|море)$|svitlo-e2e/.test(l)) ?? []
   for (const tab of ['Slides', 'Bible', 'Songs', 'Screens', 'Listening', 'Audio', 'Keys', 'Data', 'General']) {
     await section(tab)
     assert.deepEqual(await cyrillic('dialog'), [], tab)
@@ -871,6 +894,14 @@ await step('слухання: посилання, цитати, режими, к
   say('Івана 3:14 у Куліша')
   await card('Івана 3:14').getByText('Куліш').waitFor()
 
+  // Екран зали й кнопки не зсуваються, скільки б знайденого не було
+  const spots = () => page.evaluate(() => ['.thumb.big', '.next', '.controls', '.monitor-tools'].map((q) => document.querySelector(`.monitor ${q}`).getBoundingClientRect().top))
+  const before = await spots()
+  await page.locator('.monitor-scroll').evaluate((e) => e.scrollTo(0, 9999))
+  assert.ok(await page.locator('.monitor-scroll').evaluate((e) => e.scrollHeight > e.clientHeight), 'знайденого має бути більше, ніж уміщається')
+  assert.deepEqual(await spots(), before)
+  await shot(page, 'monitor-fixed')
+
   // Пісні за почутими словами: окрема вкладка
   await settings(() => page.getByLabel(/Пропонувати пісні/).check())
   say('боже великий єдиний нам україну храни')
@@ -918,6 +949,12 @@ await step('слухання: посилання, цитати, режими, к
   await page.keyboard.press('Control+Shift+KeyB')
   await page.locator('.monitor .black.on').waitFor({ state: 'attached' })
   await page.keyboard.press('Control+Shift+KeyB')
+  // Знайдене зникає саме. Курсор прибираємо з карток: під ним нічого не зникає
+  await settings(() => page.getByLabel('Прибирати знайдене через').selectOption({ label: '15 с' }))
+  await page.mouse.move(5, 5)
+  say('Івана 3:9')
+  await card('Івана 3:9').waitFor()
+  await page.locator('.found li').first().waitFor({ state: 'detached', timeout: 20_000 })
   await settings(() => page.getByRole('radio', { name: 'Вимкнено' }).click())
   say('Івана 3:7')
   await page.waitForTimeout(500)

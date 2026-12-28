@@ -91,4 +91,13 @@ describe('панель пропозицій', () => {
     expect(show(b)).toEqual(['r16'])
     expect(b.addReference(ref(16), { ...info, short: 'Огієнко', translation: 'og' }, 2000)).toMatchObject({ status: 'new', item: { translation: 'og', found: ['Огієнко'] } })
   })
+  it('зникає через заданий час і може з’явитися знову', () => {
+    const b = new DetectionBoard()
+    b.addReference(ref(16), info, 0)
+    b.addQuotes([quote(20)], 20_000)
+    expect(b.expire(29_999, 30_000)).toBe(false)
+    expect(b.expire(30_000, 30_000)).toBe(true)
+    expect(show(b)).toEqual(['q20'])
+    expect(b.addReference(ref(16), info, 31_000).status).toBe('new')
+  })
 })

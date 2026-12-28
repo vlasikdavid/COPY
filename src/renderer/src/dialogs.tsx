@@ -167,7 +167,7 @@ export function ThemesDialog({ lib, save, addImages, onClose }: { lib: Library; 
           <div className="tools">
             <button disabled={theme.id === lib.settings.songThemeId} onClick={() => save({ settings: { ...lib.settings, songThemeId: theme.id } })}>{theme.id === lib.settings.songThemeId ? t('dialogs.defaultForSongs') : t('dialogs.useForSongs')}</button>
             <button disabled={theme.id === lib.settings.bibleThemeId} onClick={() => save({ settings: { ...lib.settings, bibleThemeId: theme.id } })}>{theme.id === lib.settings.bibleThemeId ? t('dialogs.defaultForBible') : t('dialogs.useForBible')}</button>
-            <button aria-pressed={theme.id === lib.settings.idleThemeId} title={t('dialogs.theBackgroundShownWhenThere')} onClick={() => save({ settings: { ...lib.settings, idleThemeId: theme.id === lib.settings.idleThemeId ? null : theme.id } })}>{theme.id === lib.settings.idleThemeId ? t('dialogs.stopUsingAsIdleBackground') : t('dialogs.useAsIdleBackground')}</button>
+            <button aria-pressed={theme.id === lib.settings.idleThemeId} title={t('dialogs.theBackgroundShownWhenThere')} onClick={() => save({ settings: { ...lib.settings, idleMediaId: null, idleThemeId: theme.id === lib.settings.idleThemeId ? null : theme.id } })}>{theme.id === lib.settings.idleThemeId ? t('dialogs.stopUsingAsIdleBackground') : t('dialogs.useAsIdleBackground')}</button>
             <button className="icon end" aria-label={t('dialogs.duplicate')} title={t('dialogs.duplicate')} onClick={() => add(theme, t('dialogs.copy', { p0: themeName(theme) }))}><Copy size={16} /></button>
             <button
               className="icon"
@@ -512,6 +512,42 @@ export function PlanTimerDialog({ item, onSave, onClose }: {
       {timer.kind === 'countdown' && <Field label={t('dialogs.minutes')}><input type="number" min={1} max={600} value={timer.durationMs / 60_000} onChange={(e) => setTimer({ ...timer, durationMs: Math.min(600, Math.max(1, Math.floor(Number(e.target.value) || 1))) * 60_000 })} /></Field>}
       {timer.kind === 'until' && <Field label={t('dialogs.time')}><input type="time" value={timer.until} onChange={(e) => e.target.value && setTimer({ ...timer, until: e.target.value })} /></Field>}
       <p className="hint">{t('plan.timerHint')}</p>
+    </Modal>
+  )
+}
+
+/** Загальний фон: те, що бачить зала, коли тексту немає. Можна поставити просто фотографію. */
+export function IdleDialog({ lib, save, addImages, onClose }: { lib: Library; save: Save; addImages: () => Promise<MediaItem[]>; onClose: () => void }) {
+  const { idleMediaId, idleThemeId } = lib.settings
+  const set = (p: Partial<Library['settings']>): void => save({ settings: { ...lib.settings, ...p } })
+  const media = lib.media.some((m) => m.id === idleMediaId) ? idleMediaId : null
+  return (
+    <Modal wide title={t('idle.title')} onClose={onClose} footer={<button className="primary end" onClick={onClose}>{t('dialogs.done')}</button>}>
+      <p className="hint">{t('idle.hint')}</p>
+      <div className="tools">
+        <button className="primary" onClick={() => void addImages().then((items) => items[0] && set({ idleMediaId: items[0].id }))}><ImagePlus size={16} />{t('idle.add')}</button>
+        <button aria-pressed={!media && !idleThemeId} className="toggle" onClick={() => set({ idleMediaId: null, idleThemeId: null })}>{t('set.idleNone')}</button>
+      </div>
+      {lib.media.length > 0 && <h3>{t('idle.media')}</h3>}
+      <ul className="idle-grid">
+        {lib.media.map((m) => (
+          <li key={m.id}>
+            <button aria-pressed={media === m.id} onClick={() => set({ idleMediaId: m.id })}>
+              <span className="thumb"><Thumb slide={{ type: 'canvas', background: { kind: 'media', file: m.file, mediaKind: m.kind }, elements: [] }} /></span>{m.name}
+            </button>
+          </li>
+        ))}
+      </ul>
+      <h3>{t('idle.themes')}</h3>
+      <ul className="idle-grid">
+        {lib.themes.map((x) => (
+          <li key={x.id}>
+            <button aria-pressed={!media && idleThemeId === x.id} onClick={() => set({ idleMediaId: null, idleThemeId: x.id })}>
+              <span className="thumb"><Thumb slide={{ type: 'canvas', background: resolveTheme(x, lib.media).background, elements: [] }} /></span>{themeName(x)}
+            </button>
+          </li>
+        ))}
+      </ul>
     </Modal>
   )
 }

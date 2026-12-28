@@ -16,7 +16,7 @@ import { SettingsDialog, shortcut, type Section } from './settings'
 import { QuickSearch } from './quick-search'
 import type { Detection } from '../../shared/detections'
 import { captureRecording, ListeningPanel, useListening, type Capture } from './listening'
-import { AlertDialog, ImportDialog, OutputsDialog, PlanTimerDialog, SongDialog, TextDialog, ThemesDialog, TimerDialog, TranslationsDialog, WelcomeDialog } from './dialogs'
+import { AlertDialog, IdleDialog, ImportDialog, OutputsDialog, PlanTimerDialog, SongDialog, TextDialog, ThemesDialog, TimerDialog, TranslationsDialog, WelcomeDialog } from './dialogs'
 import { BibleTab, DecksTab, MediaTab, PlanTab, SongsTab, type Tab } from './library'
 import { backgroundOf, LayoutContext, LiveView, Thumb, TimerText, useNow } from './slides'
 import { CrashGuard, Empty, Segmented } from './ui'
@@ -24,7 +24,7 @@ import './slide.css'
 import './operator.css'
 
 type DialogState =
-  | { kind: 'themes' | 'timer' | 'alert' | 'outputs' | 'search' }
+  | { kind: 'themes' | 'timer' | 'alert' | 'outputs' | 'search' | 'idle' }
   | { kind: 'settings'; section: Section }
   | { kind: 'deck'; deck: CustomDeck; toPlan?: boolean }
   | { kind: 'import'; scan: ImportScan; welcome?: boolean }
@@ -338,7 +338,7 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
 
   const black = (): void => update({ black: !liveRef.current.black })
   const blackout = (): void => update({ blackout: !liveRef.current.blackout })
-  const idle = useMemo(() => idleBackdrop(lib), [lib.themes, lib.media, lib.settings.idleThemeId])
+  const idle = useMemo(() => idleBackdrop(lib), [lib.themes, lib.media, lib.settings.idleThemeId, lib.settings.idleMediaId])
   /** Прибирає лише текст: на екрані лишається фон очікування або фон останнього слайда. */
   const clear = (): void => {
     const { key, slide, backdrop, next, timer } = liveRef.current
@@ -355,6 +355,7 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
     if (idle && !liveRef.current.slide) update({ backdrop: idle })
   }, [idleKey])
 
+  const lines = lib.settings.view === 'lines'
   const [recording, setRecording] = useState<(Capture & { path: string }) | null>(null)
   const recorder = useRef<(Capture & { path: string }) | null>(null)
   const recordBusy = useRef(false)
@@ -428,6 +429,19 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
     else fail(t('keys.targetGone'))
   }
 
+  /** Поле може з'явитися лише після перемикання вкладки, тому чекаємо на перемальовування. */
+  const focusOn = (selector: string): void => {
+    setTimeout(() => {
+      const input = document.querySelector<HTMLInputElement>(selector)
+      input?.focus()
+      input?.select()
+    }, 30)
+  }
+  const find = (where: 'bible' | 'songs'): void => {
+    setTab(where)
+    focusOn('.tab-body input[type=search]')
+  }
+
   const actions: Record<ActionId, () => void> = {
     show: present,
     selectNext: () => select(1),
@@ -448,6 +462,12 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
     clearAll,
     blackout,
     search: () => setDialog({ kind: 'search' }),
+    findBible: () => find('bible'),
+    findSong: () => find('songs'),
+    findLine: () => {
+      if (!lines) save({ settings: { ...lib.settings, view: 'lines' } })
+      focusOn('.line-search')
+    },
     plan: () => setTab('plan'),
     songs: () => setTab('songs'),
     bible: () => setTab('bible'),
@@ -474,6 +494,12 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
     if (!combo || e.defaultPrevented) return
     const field = !!(e.target as HTMLElement).closest('input, textarea, select')
     const digit = /^Digit([1-9])$/.exec(combo)
+    // Esc прибирає текст звідусіль, навіть із поля пошуку. Відкритий діалог або список він лише закриває.
+    if (combo === 'Escape') {
+      if (dialog || e.repeat || (e.target as HTMLElement).closest('select')) return
+      e.preventDefault()
+      return clear()
+    }
     const action = actionFor(lib.settings.keys, combo)
     // Погасити екрани можна навіть тоді, коли відкрито діалог.
     if (dialog && action !== 'blackout') return
@@ -485,6 +511,9 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
     if (action) (ACTIONS.some((a) => a.id === action) ? actions[action as ActionId] : () => runTarget(action))()
     else show(Number(digit![1]) - 1)
   }
+  const onEscape = useRef(clear)
+  onEscape.current = clear
+  useEffect(() => window.svitlo.onEscape(() => onEscape.current()), [])
   const spaceBusy = useRef(true)
   spaceBusy.current = actionFor(lib.settings.keys, 'Space') !== null
   useEffect(() => {
@@ -627,7 +656,6 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
 
   const isOut = outputs.windowOpen || outputs.displays.some((d) => d.role === 'main')
   const song = open?.kind === 'song' ? lib.songs.find((s) => s.id === open.songId) : undefined
-  const lines = lib.settings.view === 'lines'
   const pickedKey = deck?.slides[pickedAt()]?.key
   const props = { lib, save, open, setOpen, fail }
   const close = (): void => setDialog(null)
@@ -731,15 +759,25 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
           <button className={`status ${isOut ? 'on' : ''}`} onClick={() => setDialog({ kind: 'outputs' })}>{isOut ? t('main.outputOn') : t('main.outputOff')}</button>
         </div>
         <div className={`thumb big ${live.slide && !live.black && !live.blackout ? 'live' : ''}`}><LiveView live={live} sound={false} /></div>
-        <div className="controls">
-          <button className="primary" disabled={!deck?.slides.length && !cleared.current} title={t('main.showHint')} onClick={present}>{t('main.showSelected')}{key('show')}</button>
-          <button disabled={!live.key} title={t('main.removesTheTextTheBackground')} onClick={clear}>{t('main.clear')}{key('clear')}</button>
-          <button aria-pressed={live.black} className="black-btn" onClick={black}>{t('main.black')}{key('black')}</button>
-          <button aria-pressed={live.blackout} className="blackout" title={t('main.turnsEveryScreenBlackIncluding')} onClick={blackout}>{t('main.blackOutAllScreens')}{key('blackout')}</button>
+        <div className="under-live">
+          <div className="next-box">
+            <div className="thumb next">{live.next && <Thumb slide={live.next} />}</div>
+            <small>{t('main.next')}</small>
+          </div>
+          <div className="controls">
+            <button className="primary" disabled={!deck?.slides.length && !cleared.current} title={t('main.showHint')} onClick={present}>{t('main.showSelected')}{key('show')}</button>
+            <button disabled={!live.key} title={t('main.removesTheTextTheBackground')} onClick={clear}>{t('main.clear')}<kbd>Esc</kbd></button>
+            <button aria-pressed={live.black} className="black-btn" onClick={black}>{t('main.black')}{key('black')}</button>
+            <button aria-pressed={live.blackout} className="blackout" aria-label={t('main.blackOutAllScreens')} title={`${t('main.turnsEveryScreenBlackIncluding')} ${shortcut(lib.settings, 'blackout')}`} onClick={blackout}>{t('main.blackoutShort')}</button>
+          </div>
         </div>
-        <button className={`record ${recording ? 'on' : ''}`} aria-pressed={!!recording} title={recording?.path} onClick={() => void toggleRecord()}>
-          {recording ? <Square size={14} /> : <Circle size={14} />}{recording ? <RecordTime device={recording.device} /> : t('audio.record')}{key('record')}
-        </button>
+        <div className="monitor-tools">
+          <button title={t('idle.hint')} onClick={() => setDialog({ kind: 'idle' })}><Image size={14} />{t('idle.button')}</button>
+          <button className={`record ${recording ? 'on' : ''}`} aria-pressed={!!recording} title={recording?.path ?? shortcut(lib.settings, 'record')} onClick={() => void toggleRecord()}>
+            {recording ? <Square size={14} /> : <Circle size={14} />}{recording ? <RecordTime device={recording.device} /> : t('audio.record')}
+          </button>
+        </div>
+        <div className="monitor-scroll">
         {live.alert && (
           <div className="active-alert">
             <span>{live.alert.text}</span>
@@ -747,8 +785,7 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
           </div>
         )}
         <ListeningPanel songTitle={(id) => lib.songs.find((x) => x.id === id)?.title ?? ''} onSong={(m, onAir) => { setTab('songs'); if (onAir) goLive({ kind: 'song', songId: m.songId }, m.line); else setOpen({ kind: 'song', songId: m.songId }) }} state={listening} singing={singing} mainTranslation={translations.find((x) => x.id === lib.settings.translation)?.short ?? ''} settings={lib.settings} openSettings={() => setDialog({ kind: 'settings', section: 'speech' })} onShow={showDetection} onOpen={(d) => { setTab('bible'); setOpen(toOpen(d)) }} />
-        <h2>{t('main.next')}</h2>
-        <div className="thumb big next">{live.next && <Thumb slide={live.next} />}</div>
+        </div>
       </aside>
 
       {dialog?.kind === 'song' && <SongDialog song={dialog.song} start={dialog.start} lib={lib} onSave={saveSong} onDelete={deleteSong} onClose={close} />}
@@ -756,6 +793,7 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
       {dialog?.kind === 'planTimer' && <PlanTimerDialog item={dialog.item} onSave={savePlanItem} onClose={close} />}
       {dialog?.kind === 'welcome' && <WelcomeDialog translations={translations} choose={() => void importFrom('folder', true)} onClose={() => { save({ settings: { ...lib.settings, welcomed: true } }); close() }} />}
       {dialog?.kind === 'themes' && <ThemesDialog lib={lib} save={save} addImages={importMedia} onClose={close} />}
+      {dialog?.kind === 'idle' && <IdleDialog lib={lib} save={save} addImages={importMedia} onClose={close} />}
       {dialog?.kind === 'timer' && <TimerDialog timer={live.timer} updateLive={update} onClose={close} />}
       {dialog?.kind === 'alert' && <AlertDialog live={live} updateLive={update} saved={lib.settings.savedAlerts} onSaved={(savedAlerts) => save({ settings: { ...lib.settings, savedAlerts } })} onClose={close} />}
       {dialog?.kind === 'outputs' && <OutputsDialog outputs={outputs} onClose={close} />}

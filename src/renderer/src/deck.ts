@@ -72,6 +72,8 @@ export function themeFor(lib: Library, id: string | null, fallback: string): Res
 
 /** Фон очікування з налаштувань або null, якщо його не вибрано. */
 export function idleBackdrop(lib: Library): Backdrop | null {
+  const m = lib.media.find((x) => x.id === lib.settings.idleMediaId)
+  if (m) return { background: { kind: 'media', file: m.file, mediaKind: m.kind }, dim: 0 }
   const t = lib.themes.find((x) => x.id === lib.settings.idleThemeId)
   return t ? { background: resolveBackground(t.background, lib.media), dim: t.dim } : null
 }

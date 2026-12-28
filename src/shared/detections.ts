@@ -90,6 +90,17 @@ export class DetectionBoard {
     this.items = this.items.filter((x) => !x.provisional)
   }
 
+  /** Прибирає те, що з'явилося давніше за ms. Назване знову потім з'явиться знову. */
+  expire(now: number, ms: number): boolean {
+    const old = this.items.filter((x) => now - x.at >= ms)
+    for (const x of old) {
+      this.refs.delete(refKey(x, x.translation))
+      if (x.from !== null) for (let v = x.from; v <= (x.to ?? x.from); v++) this.verses.delete(`${x.book}:${x.chapter}:${v}`)
+    }
+    if (old.length) this.items = this.items.filter((x) => !old.includes(x))
+    return old.length > 0
+  }
+
   setText(id: string, text: string): void {
     this.items = this.items.map((x) => (x.id === id ? { ...x, text } : x))
   }

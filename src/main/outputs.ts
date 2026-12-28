@@ -18,7 +18,9 @@ export class Outputs {
     private persist: (s: SavedOutput[]) => void,
     private changed: () => void,
     /** Чи вмикати вивід на щойно під'єднаному екрані самостійно */
-    private auto: () => boolean = () => true
+    private auto: () => boolean = () => true,
+    /** Esc у вікні зали прибирає текст, а не вимикає проєктор посеред служіння */
+    private escape: () => void = () => {}
   ) {
     screen.on('display-added', () => (this.auto() ? this.restore() : this.changed()))
     screen.on('display-removed', (_e, d) => {
@@ -130,7 +132,7 @@ export class Outputs {
     win.setBounds(display.bounds)
     win.once('ready-to-show', () => win.showInactive())
     win.webContents.on('before-input-event', (_e, input) => {
-      if (input.type === 'keyDown' && input.key === 'Escape') this.set(display.id, null)
+      if (input.type === 'keyDown' && input.key === 'Escape') this.escape()
     })
     this.windows.set(display.id, { win, role })
     win.on('closed', () => {

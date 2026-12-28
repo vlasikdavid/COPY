@@ -172,6 +172,8 @@ export interface Settings {
   bibleThemeId: string
   /** Тема, фон якої видно, коли на екрані немає тексту. null: лишається фон останнього слайда */
   idleThemeId: string | null
+  /** Звичайна картинка або відео як фон очікування; важливіша за idleThemeId */
+  idleMediaId: string | null
   translation: string
   safeMode: boolean
   outputs: SavedOutput[]
@@ -197,6 +199,8 @@ export interface Settings {
   recordDir: string
   /** Не пропонувати вірші, доки на екрані пісня */
   holdDuringSong: boolean
+  /** Через скільки секунд пропозиція зникає сама. 0: висить, доки не приберуть */
+  detectionSeconds: number
   /** Титри для OBS на http://localhost:порт */
   obs: boolean
   obsPort: number
@@ -468,6 +472,8 @@ export interface SvitloApi {
   onRecordFailed(cb: (message: string) => void): () => void
   stopRecording(): Promise<{ path: string; seconds: number } | null>
   /** Презентація PPTX або PDF, чи зображення слайдів. null: скасовано */
+  /** Esc у вікні виводу */
+  onEscape(cb: () => void): () => void
   importPresentation(): Promise<Presentation | null>
   exportKeys(keys: KeyMap): Promise<string | null>
   importKeys(): Promise<KeyMap | null>
