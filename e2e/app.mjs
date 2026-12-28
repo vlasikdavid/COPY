@@ -390,6 +390,12 @@ await step('другий екран: зала і сцена', async () => {
   await page.mouse.up()
   await stage.waitForFunction(() => document.querySelector('.stage-block.clock')?.style.left === '43%')
   assert.equal(await left('.stage-block.clock'), 43)
+  // Наступний слайд: стільки, скільки вибрано
+  await page.getByRole('radio', { name: 'Наступний слайд' }).click()
+  await page.getByRole('radio', { name: 'Слова' }).click()
+  await page.getByLabel(/^Слів:/).fill('3')
+  await page.locator('.stage-editor .stage-block.next').getByText(/^\S+ \S+ \S+…$/).waitFor()
+  await shot(page, 'stage-next')
   await page.getByRole('radio', { name: 'Поточний текст' }).click()
   await page.getByLabel('Колір тексту').fill('#00ff00')
   await stage.waitForFunction(() => getComputedStyle(document.querySelector('.now .slide-text')).color === 'rgb(0, 255, 0)')

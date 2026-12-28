@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState, type PointerEvent } from 'react'
 import { t } from '../../shared/i18n'
-import { fitBox, STAGE_BLOCKS, stageOf, stagePreset, type StageBlock, type StageBlockId, type StageOptions, type StagePreset } from '../../shared/stage'
+import { fitBox, NEXT_COUNT, STAGE_BLOCKS, stageOf, stagePreset, startOf, type StageBlock, type NextUnit, type StageBlockId, type StageOptions, type StagePreset } from '../../shared/stage'
 import { formatTimer, timerValue } from '../../shared/timer'
 import type { LiveState, Slide } from '../../shared/types'
 import { LayoutContext, TextView, useNow } from './slides'
@@ -46,7 +46,7 @@ export function StageView({ live, sample = false, message = false }: { live: Liv
   const counting = timer.running || timer.accumulatedMs > 0
   const texts: Record<StageBlockId, string> = {
     now: words(slide) || (sample ? t('set.sample1') : ''),
-    next: words(live.next) || (sample ? t('set.sample2') : ''),
+    next: startOf(words(live.next) || (sample ? t('stage.sampleNext') : ''), stage.nextUnit, stage.nextCount),
     title: slide ? (slide.type === 'text' && slide.footer) || live.title || '' : sample ? t('stage.sampleTitle') : '',
     clock: new Date(now).toLocaleTimeString('uk', { hour: '2-digit', minute: '2-digit', ...(stage.seconds ? { second: '2-digit' } : {}) }),
     timer: counting ? formatTimer(left, timer.kind) : sample ? '4:59' : '',
@@ -112,7 +112,7 @@ export function StageEditor({ value, live, onChange }: { value: StageOptions; li
     <>
       <p className="hint">{t('stage.hint')}</p>
       <div className="choices" role="group" aria-label={t('stage.presets')}>
-        {presets.map(([id, label]) => <button key={id} onClick={() => onChange(stagePreset(id))}>{label}</button>)}
+        {presets.map(([id, label]) => <button key={id} onClick={() => onChange({ ...stagePreset(id), nextUnit: saved.nextUnit, nextCount: saved.nextCount })}>{label}</button>)}
       </div>
       <div className="stage-editor" ref={box}>
         <StageView live={{ ...live, stage }} sample message={selected === 'message'} />
@@ -135,6 +135,21 @@ export function StageEditor({ value, live, onChange }: { value: StageOptions; li
         ))}
       </div>
       <Check label={t('stage.show', { p0: names()[selected] })} checked={b.on} onChange={(on) => set({ on })} />
+      {b.on && selected === 'next' && (
+        <>
+          <Segmented
+            label={t('stage.nextPart')} value={stage.nextUnit}
+            onChange={(nextUnit: NextUnit) => onChange({ ...saved, nextUnit, nextCount: nextUnit === 'all' ? saved.nextCount : NEXT_COUNT[nextUnit].usual })}
+            options={[['all', t('stage.nextAll')], ['lines', t('stage.nextLines')], ['words', t('stage.nextWords')], ['letters', t('stage.nextLetters')]]}
+          />
+          {stage.nextUnit !== 'all' && (
+            <Field label={t(({ lines: 'stage.countLines', words: 'stage.countWords', letters: 'stage.countLetters' } as const)[stage.nextUnit], { p0: stage.nextCount })}>
+              <input type="range" {...(({ min, max, step }) => ({ min, max, step }))(NEXT_COUNT[stage.nextUnit])} value={stage.nextCount} onChange={(e) => onChange({ ...saved, nextCount: Number(e.target.value) })} />
+            </Field>
+          )}
+          <p className="hint">{t('stage.nextHint')}</p>
+        </>
+      )}
       {b.on && (
         <>
           <Field label={b.size ? t('stage.size', { p0: b.size }) : t('stage.sizeAuto')}>

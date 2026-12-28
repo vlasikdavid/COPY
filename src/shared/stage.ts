@@ -17,12 +17,41 @@ export interface StageBlock {
   align: 'left' | 'center' | 'right'
 }
 
+/** Скільки тексту наступного слайда показувати */
+export const NEXT_UNITS = ['all', 'lines', 'words', 'letters'] as const
+export type NextUnit = (typeof NEXT_UNITS)[number]
+/** Межі й типове значення для кожної міри */
+export const NEXT_COUNT: Record<Exclude<NextUnit, 'all'>, { min: number; max: number; step: number; usual: number }> = {
+  lines: { min: 1, max: 6, step: 1, usual: 1 },
+  words: { min: 1, max: 30, step: 1, usual: 8 },
+  letters: { min: 10, max: 200, step: 5, usual: 40 }
+}
+
+/** Початок тексту. Слово посередині не ріжеться, обрізане закінчується трьома крапками. */
+export function startOf(text: string, unit: NextUnit, count: number): string {
+  const full = text.trim()
+  if (unit === 'all') return full
+  let part: string
+  if (unit === 'lines') part = full.split('\n').filter((l) => l.trim()).slice(0, count).join('\n')
+  else if (unit === 'words') part = new RegExp(`^(?:\\s*\\S+){1,${count}}`).exec(full)?.[0] ?? ''
+  else {
+    const chars = [...full]
+    if (chars.length <= count) return full
+    part = chars.slice(0, count).join('')
+    if (/\S/.test(chars[count])) part = part.replace(/(\s)\S*$/, '$1')
+  }
+  part = part.trimEnd()
+  return part.replace(/\s+/g, '') === full.replace(/\s+/g, '') ? full : `${part.replace(/[\s.,:;!?…–—-]+$/u, '')}…`
+}
+
 export interface StageOptions {
   background: string
   font: string
   uppercase: boolean
   /** Секунди на годиннику */
   seconds: boolean
+  nextUnit: NextUnit
+  nextCount: number
   blocks: Record<StageBlockId, StageBlock>
 }
 
@@ -30,7 +59,7 @@ type Box = [x: number, y: number, w: number, h: number]
 const block = ([x, y, w, h]: Box, p: Partial<StageBlock> = {}): StageBlock => ({ on: true, x, y, w, h, color: '#ffffff', fill: '', size: 0, bold: true, align: 'left', ...p })
 const AMBER = '#f2b84b'
 const message = (box: Box): StageBlock => block(box, { fill: '#b3261e', align: 'center' })
-const make = (blocks: StageOptions['blocks']): StageOptions => ({ background: '#000000', font: 'sans', uppercase: false, seconds: false, blocks })
+const make = (blocks: StageOptions['blocks']): StageOptions => ({ background: '#000000', font: 'sans', uppercase: false, seconds: false, nextUnit: 'words', nextCount: NEXT_COUNT.words.usual, blocks })
 
 export type StagePreset = 'standard' | 'side' | 'big' | 'timer'
 
@@ -85,5 +114,8 @@ export function stageOf(raw: unknown): StageOptions {
       return [id, fitBox({ ...b, color: color(b.color, d.color), fill: b.fill === '' ? '' : color(b.fill, d.fill), size: clamp(b.size, 0, 60, d.size) })]
     })
   ) as StageOptions['blocks']
-  return { background: color(s.background, base.background), font: s.font || base.font, uppercase: !!s.uppercase, seconds: !!s.seconds, blocks }
+  const nextUnit = NEXT_UNITS.find((u) => u === s.nextUnit) ?? base.nextUnit
+  const limit = nextUnit === 'all' ? NEXT_COUNT.words : NEXT_COUNT[nextUnit]
+  const nextCount = Math.round(clamp(s.nextCount, limit.min, limit.max, limit.usual))
+  return { background: color(s.background, base.background), font: s.font || base.font, uppercase: !!s.uppercase, seconds: !!s.seconds, nextUnit, nextCount, blocks }
 }
