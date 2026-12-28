@@ -228,6 +228,7 @@ function Songs({ lib, save, set }: { lib: Library; save: (p: Partial<Library>) =
         <input type="range" min={0} max={14} value={s.maxLines} onChange={(e) => set({ maxLines: Number(e.target.value) })} />
       </Field>
       <Check label={t('set.credits')} checked={s.songCredits} onChange={(songCredits) => set({ songCredits })} />
+      <Check label={t('set.songEnd')} checked={s.songEnd} onChange={(songEnd) => set({ songEnd })} />
       <h3>{t('set.songbooks')}</h3>
       <ul className="pick">
         {books.map((b) => (

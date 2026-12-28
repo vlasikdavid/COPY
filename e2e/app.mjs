@@ -849,6 +849,7 @@ await step('власні клавіші: тема, приспів, експор�
   await page.getByRole('heading', { name: 'Ціла пісня' }).click()
   await page.keyboard.press('KeyQ')
   await page.locator('.monitor [data-live-body]').getByText('Слава Йому').waitFor()
+  await shot(page, 'song-end')
   await page.keyboard.press('F9')
   await page.waitForFunction(() => getComputedStyle(document.querySelector('.monitor [data-live-body] .slide-text')).color === 'rgb(42, 35, 32)')
   await openSettings('Клавіші')

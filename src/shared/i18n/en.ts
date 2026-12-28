@@ -449,6 +449,7 @@ export const en: Record<Key, string> = {
   'set.visible': 'Translations in lists',
   'set.visibleHint': 'A hidden translation stays on disk and can be brought back at any time.',
   'set.credits': 'Title and author on the first slide of a song',
+  'set.songEnd': 'Three asterisks at the end of a song',
   'set.songbooks': 'Songbooks in the library',
   'set.noBook': 'Songs without a songbook',
   'set.songCount': '{p0}, songs: {p1}',

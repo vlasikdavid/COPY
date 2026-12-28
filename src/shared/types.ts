@@ -226,6 +226,8 @@ export interface Settings {
   verseNumbers: boolean
   /** Назва й автор на першому слайді пісні */
   songCredits: boolean
+  /** Три зірочки після останнього рядка пісні */
+  songEnd: boolean
   /** Приховані переклади: файли лишаються, у списках їх немає */
   hiddenTranslations: string[]
   speechGain: number

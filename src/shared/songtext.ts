@@ -81,6 +81,9 @@ export function structureSong(raw: string): string {
     .join('\n\n')
 }
 
+/** Три зірочки після останнього рядка: видно, що пісня закінчилася. Уже наявні не повторює. */
+export const markEnd = (text: string): string => (/(?:[*＊✱]\s*){3}$/.test(text) ? text : `${text}\n* * *`)
+
 /** Чи схожий вставлений текст на цілу пісню, яку варто розбити самостійно. */
 export const looksLikeSong = (raw: string): boolean => raw.split(/\r?\n/).filter((l) => l.trim()).length > 3 && !/^\s*\[.+\]\s*$/m.test(raw)
 

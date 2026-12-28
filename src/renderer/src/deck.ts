@@ -2,6 +2,7 @@ import { defaultThemes } from '../../shared/defaults'
 import { t, type Key } from '../../shared/i18n'
 import { formatRef } from '../../shared/bible'
 import { splitLines, versePages } from '../../shared/paging'
+import { markEnd } from '../../shared/songtext'
 import { formatTimer } from '../../shared/timer'
 import { parseSong } from '../../shared/text'
 import type {
@@ -133,14 +134,16 @@ export function buildDeck(lib: Library, open: Open, chapter: Chapter, main: Tran
     case 'song': {
       const song = lib.songs.find((s) => s.id === open.songId)
       if (!song) return null
+      const { songThemeId, maxLines, songCredits, songEnd } = lib.settings
+      const slides = songSlides(song.text, `song:${song.id}`, themeFor(lib, song.themeId, songThemeId), maxLines)
+      const first = slides[0]?.slide
+      const last = slides.at(-1)?.slide
+      if (songCredits && first?.type === 'text') first.footer = [song.title, song.author].filter(Boolean).join(' · ')
+      if (songEnd && last?.type === 'text' && last.text) last.text = markEnd(last.text)
       return {
         title: `${song.number ? `${song.number}. ` : ''}${song.title}`,
         subtitle: [song.author, song.book].filter(Boolean).join(', '),
-        slides: songSlides(song.text, `song:${song.id}`, themeFor(lib, song.themeId, lib.settings.songThemeId), lib.settings.maxLines).map((s, i) =>
-          i === 0 && lib.settings.songCredits && s.slide.type === 'text'
-            ? { ...s, slide: { ...s.slide, footer: [song.title, song.author].filter(Boolean).join(' · ') } }
-            : s
-        )
+        slides
       }
     }
     case 'bible':

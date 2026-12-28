@@ -79,6 +79,7 @@ export const defaultSettings: Settings = {
   showTranslation: true,
   verseNumbers: true,
   songCredits: false,
+  songEnd: true,
   hiddenTranslations: ['kjv'],
   speechGain: 1,
   checkUpdates: true,
