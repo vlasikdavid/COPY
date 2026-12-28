@@ -30,10 +30,13 @@ export function reflow(text: string): string {
 export interface SongSection {
   label: string
   text: string
+  /** Повтор раніше записаної частини: «[Приспів]» без тексту */
+  repeat?: boolean
 }
 
 export function parseSong(text: string): SongSection[] {
   const out: SongSection[] = []
+  const known = new Map<string, string[]>()
   let label = ''
   for (const block of text.replace(/\r\n?/g, '\n').split(/\n[ \t]*\n+/)) {
     const lines = block.split('\n').map((l) => l.trim()).filter(Boolean)
@@ -42,10 +45,77 @@ export function parseSong(text: string): SongSection[] {
     if (m) {
       label = m[1].trim()
       lines.shift()
-      if (!lines.length) continue
+      if (!lines.length) {
+        for (const t of known.get(label.toLowerCase()) ?? []) out.push({ label, text: t, repeat: true })
+        continue
+      }
+      known.set(label.toLowerCase(), [])
     }
-    out.push({ label, text: lines.join('\n') })
     // Блок без власної мітки після позначеного продовжує той самий куплет.
+    const body = lines.join('\n')
+    out.push({ label, text: body })
+    if (label) known.get(label.toLowerCase())?.push(body)
   }
   return out
+}
+
+const KINDS: [RegExp, string][] = [
+  [/^(куплет|вірш|verse|v)$/, 'Куплет'], [/^(приспів|chorus|refrain|рефрен|пр|c)$/, 'Приспів'], [/^(заспів|pre ?chorus)$/, 'Заспів'],
+  [/^(міст|брідж|bridge|b)$/, 'Міст'], [/^(вступ|intro)$/, 'Вступ'], [/^(кінцівка|закінчення|outro|ending|tag)$/, 'Кінцівка']
+]
+
+/** Рядок-позначка: «Куплет 1», «Приспів:», «[Chorus]», «Verse 2.», «2 куплет», «1.» */
+function songLabel(line: string): string | null {
+  const l = line.trim().replace(/^\[|\]$/g, '').replace(/[:.\s)]+$/, '').toLowerCase()
+  if (/^\d{1,2}$/.test(l)) return `Куплет ${l}`
+  const m = /^(?:(\d{1,2})[ .-]*(?:й|ий)? *)?([\p{L} ]+?)(?:[ .#№-]*(\d{1,2}))?(?: *[x×х] *\d+)?$/u.exec(l)
+  const kind = m && KINDS.find(([re]) => re.test(m[2].trim()))?.[1]
+  if (!kind) return null
+  // Одна літера без номера («в») це слово, а не позначка.
+  const n = m[1] ?? m[3]
+  if (m[2].trim().length < 2 && !n) return null
+  return n ? `${kind} ${n}` : kind
+}
+
+/**
+ * Суцільний текст пісні → частини з мітками. Порожні рядки й позначки ділять текст,
+ * однакові частини записуються один раз, а далі стоїть лише мітка.
+ */
+export function structureSong(raw: string): string {
+  const parts: { label: string; lines: string[] }[] = [{ label: '', lines: [] }]
+  for (const line of raw.replace(/\r\n?/g, '\n').split('\n')) {
+    const label = line.trim() ? songLabel(line) : null
+    const last = parts[parts.length - 1]
+    if (label) parts.push({ label, lines: [] })
+    else if (line.trim()) last.lines.push(line.replace(/\s+/g, ' ').trim())
+    else if (last.lines.length) parts.push({ label: '', lines: [] })
+  }
+  const blocks = parts.filter((p) => p.label || p.lines.length).map((p) => ({ label: p.label, text: p.lines.join('\n') }))
+  // Непозначена частина, яка повторюється, це приспів.
+  const times = new Map<string, number>()
+  for (const b of blocks) if (b.text) times.set(normalize(b.text), (times.get(normalize(b.text)) ?? 0) + 1)
+  const seen = new Map<string, string>()
+  const hasLabels = blocks.some((b) => b.label)
+  let verse = 0
+  const out: string[] = []
+  let current = ''
+  for (const b of blocks) {
+    const key = normalize(b.text)
+    if (b.text && seen.has(key)) {
+      out.push(`[${seen.get(key)}]`)
+      current = ''
+      continue
+    }
+    let label = b.label
+    if (!label && b.text) {
+      if (times.get(key)! > 1) label = [...seen.values()].includes('Приспів') ? `Приспів ${seen.size}` : 'Приспів'
+      // Усередині позначеного куплета порожній рядок лише починає новий слайд.
+      else if (hasLabels && current) label = ''
+      else label = `Куплет ${++verse}`
+    }
+    if (label) current = label
+    if (b.text && label) seen.set(key, label)
+    out.push([label && `[${label}]`, b.text].filter(Boolean).join('\n'))
+  }
+  return out.filter(Boolean).join('\n\n')
 }

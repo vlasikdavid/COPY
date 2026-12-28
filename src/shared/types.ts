@@ -1,4 +1,4 @@
-import type { KeyMap } from './keys'
+import type { KeyMap, KeyTarget } from './keys'
 
 export interface Song {
   id: string
@@ -86,6 +86,12 @@ export interface Theme {
   size: number
   bold: boolean
   uppercase: boolean
+  /** Шрифт комп'ютера замість вбудованого */
+  family?: string
+  /** 100..900; без нього діє bold */
+  weight?: number
+  /** Тінь, 0..1 */
+  shadow?: number
   align: 'left' | 'center'
   position: 'top' | 'center' | 'bottom'
 }
@@ -144,6 +150,7 @@ export type PlanItem =
   | { id: string; kind: 'song'; songId: string }
   | { id: string; kind: 'bible'; translation: string; book: number; chapter: number; from: number; to: number; together?: boolean }
   | { id: string; kind: 'deck'; deckId: string }
+  | { id: string; kind: 'timer'; minutes: number }
   | { id: string; kind: 'media'; mediaId: string }
   | { id: string; kind: 'text'; title: string; text: string }
 
@@ -177,9 +184,20 @@ export interface Settings {
   maxChars: number
   /** Слухання проповіді */
   speechMode: 'off' | 'suggest' | 'auto'
+  /** cloud: Deepgram; local: Vosk на цьому комп'ютері */
+  speechEngine: 'cloud' | 'local'
+  speechModel: SpeechModel
   speechDevice: string
+  /** Назва входу для показу в статусі */
+  speechDeviceName: string
+  /** Зводити всі канали мікшера, а не лише перші два */
+  allChannels: boolean
+  recordFolder: string
   speechNoise: boolean
   quoteSuggest: boolean
+  songSuggest: boolean
+  /** Майстер імпорту перекладів уже показано */
+  wizardDone: boolean
   /** Не пропонувати вірші, доки на екрані пісня */
   holdDuringSong: boolean
   /** Титри для OBS на http://localhost:порт */
@@ -187,6 +205,12 @@ export interface Settings {
   obsPort: number
   /** Призначені клавіші; дії, яких тут немає, мають типові */
   keys: KeyMap
+  /** Клавіші для конкретних тем, пісень, повідомлень тощо */
+  targets: KeyTarget[]
+  /** Клік лише вибирає слайд для перегляду */
+  previewFirst: boolean
+  viewBible: 'slides' | 'rows'
+  viewSongs: 'slides' | 'rows'
   /** Цифри 1–9 показують слайд із цим номером */
   digits: boolean
   /** Масштаб пульта */
@@ -217,6 +241,10 @@ export interface SlideLayout {
   /** Найбільший шрифт, % висоти */
   maxSize: number
   lineHeight: number
+  /** Для всіх тем разом. Порожнє або відсутнє: як у темі */
+  family?: string
+  weight?: number
+  shadow?: number
 }
 
 export interface StageOptions {
@@ -330,6 +358,8 @@ export interface OutputsState {
 }
 
 export interface TranslationInfo extends BibleStats {
+  /** Ключ із каталогу або порожній рядок */
+  key: string
   id: string
   short: string
   name: string
@@ -374,12 +404,27 @@ export interface QuoteMatch {
   score: number
 }
 
+/** Пісня, слова якої почуто. section: номер частини, як у parseSong */
+export interface SongMatch {
+  songId: string
+  section: number
+  score: number
+}
+
+export type SpeechModel = 'nano' | 'small'
+
 export interface SpeechEvent {
   status: 'off' | 'connecting' | 'listening' | 'reconnecting' | 'error'
   message?: string
   text?: string
   final?: boolean
 }
+
+export type PickedPresentation =
+  | { kind: 'text'; name: string; slides: string[] }
+  /** Текст PDF дістає вікно: там працює PDF.js */
+  | { kind: 'pdf'; name: string; data: Uint8Array }
+  | { kind: 'images'; name: string; media: MediaItem[] }
 
 export interface SvitloApi {
   loadLibrary(): Promise<Library>
@@ -400,16 +445,39 @@ export interface SvitloApi {
   /** Ті самі вірші в іншому перекладі, узгоджені за нумерацією */
   parallel(translation: string, second: string, book: number, chapter: number): Promise<{ text: string; chapter: number; verse: number }[]>
   /** Вірші, які цитують, не називаючи місця. Шукає в усіх перекладах; fresh: скільки слів у кінці text нові */
-  findQuotes(translation: string, text: string, fresh: number): Promise<QuoteMatch[]>
+  findQuotes(translation: string, text: string, fresh: number, near?: { book: number; chapter: number | null }): Promise<QuoteMatch[]>
+  /** Переклад, у якому ці вірші найближчі до почутого тексту. null: жоден не ближчий за основний */
+  closest(translation: string, book: number, chapter: number, from: number, to: number, text: string): Promise<string | null>
+  findSongs(text: string, fresh: number): Promise<SongMatch[]>
   hasSpeechKey(): Promise<boolean>
   /** Порожній рядок видаляє ключ */
   setSpeechKey(key: string): Promise<{ stored: boolean }>
   startSpeech(): Promise<boolean>
   stopSpeech(): Promise<void>
   speechAudio(pcm: ArrayBuffer): void
+  /** Дозвіл macOS на мікрофон; без нього Promise відхиляється з поясненням */
+  askMicrophone(): Promise<void>
+  speechModels(): Promise<Record<SpeechModel, { installed: boolean; mb: number }>>
+  downloadModel(m: SpeechModel): Promise<void>
+  cancelModel(): Promise<void>
+  /** Архів .zip моделі з диска. false: скасовано */
+  installModel(m: SpeechModel): Promise<boolean>
+  removeModel(m: SpeechModel): Promise<void>
+  onModelProgress(cb: (share: number) => void): () => void
+  chooseFolder(): Promise<string | null>
+  /** Повертає шлях файлу; null: теку не вибрано */
+  startRecording(rate: number, channels: number): Promise<string | null>
+  recordingData(pcm: ArrayBuffer): void
+  stopRecording(): Promise<{ path: string; seconds: number } | null>
+  onRecordingError(cb: (message: string) => void): () => void
   onSpeech(cb: (e: SpeechEvent) => void): () => void
   /** Зберігає пісні, плани, налаштування і власні переклади в один файл. null: скасовано */
   backup(): Promise<string | null>
+  /** Текстовий файл через системне вікно. false/null: скасовано */
+  saveText(name: string, text: string): Promise<boolean>
+  openText(): Promise<string | null>
+  /** PPTX, PDF або картинки слайдів */
+  pickPresentation(): Promise<PickedPresentation | null>
   /** Замінює дані вмістом копії. Поточні спершу зберігає в теку backups */
   restore(): Promise<Library | null>
   openDataFolder(): Promise<void>

@@ -1,18 +1,23 @@
 import { onLangChange, setLang, t } from '../shared/i18n'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { basename, extname, join } from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, safeStorage, session, shell, systemPreferences } from 'electron'
 import { isWanted, isWantedBook } from '../shared/catalog'
 import { defaultSettings, emptyLive } from '../shared/defaults'
-import type { BibleFile, ImportedSong, ImportResult, ImportScan, Library, LiveState, MediaItem, OutputRole, ScannedBible, TranslationInfo } from '../shared/types'
+import type { BibleFile, ImportedSong, ImportResult, ImportScan, Library, LiveState, MediaItem, OutputRole, PickedPresentation, ScannedBible, SpeechModel, TranslationInfo } from '../shared/types'
 import { mergeSongs } from '../shared/songs'
 import { readBackup, restoreBibles, writeBackup } from './backup'
 import { Bibles, describe } from './bibles'
 import { importPaths } from './import'
 import { importFile, MEDIA_EXTENSIONS, removeFile, serve } from './media'
 import { migrate } from './migrate'
+import { SongQuotes, type Near } from './quotes'
 import { ObsServer } from './obs'
+import { writeSafe } from './files'
+import { readPresentation } from './presentation'
+import { Models } from './models'
+import { WavWriter } from './recording'
 import { Outputs } from './outputs'
 import { Speech } from './speech'
 import { Store } from './store'
@@ -106,11 +111,12 @@ function start(): void {
     () => store.data.settings.restoreOutputs
   )
 
-  protocol.handle('svitlo-media', (request) => serve(mediaDir, request))
+  protocol.handle('svitlo-media', (request) => serve(new URL(request.url).host === 'model' ? join(userData, 'models') : mediaDir, request))
   // Єдиний дозвіл: звук для вікна оператора, щоб слухати проповідь.
   session.defaultSession.setPermissionRequestHandler((wc, permission, cb, details) => {
     const types = (details as Electron.MediaAccessPermissionRequest).mediaTypes ?? []
-    cb(permission === 'media' && wc === operator?.webContents && types.every((t) => t === 'audio'))
+    // local-fonts: перелік шрифтів комп'ютера для тем.
+    cb(wc === operator?.webContents && ((permission === 'media' && types.every((t) => t === 'audio')) || (permission as string) === 'local-fonts'))
   })
 
   // Ключ шифрує система (Keychain на Mac, DPAPI на Windows). Якщо шифрування немає, він живе лише до закриття.
@@ -136,14 +142,65 @@ function start(): void {
     rmSync(keyFile, { force: true })
     return { stored: false }
   })
-  ipcMain.handle('speech:start', async () => {
+  const songQuotes = new SongQuotes(() => store.data.songs)
+  const askMicrophone = async (): Promise<void> => {
     const fake = app.commandLine.hasSwitch('use-fake-device-for-media-stream')
     if (process.platform === 'darwin' && !fake && !(await systemPreferences.askForMediaAccess('microphone'))) {
       throw new Error(t('app.macosDoesNotAllowListening'))
     }
+  }
+  const warmSearch = (): void => {
     if (store.data.settings.quoteSuggest) void bibles.warmQuotes().catch(console.error)
+    if (store.data.settings.songSuggest) void songQuotes.warm().catch(console.error)
+  }
+  ipcMain.handle('mic:ask', async () => {
+    await askMicrophone()
+    warmSearch()
+  })
+  ipcMain.handle('speech:start', async () => {
+    await askMicrophone()
+    warmSearch()
     return speech.start()
   })
+  const models = new Models(join(userData, 'models'))
+  models.tidy()
+  ipcMain.handle('models:list', () => models.list())
+  ipcMain.handle('models:download', (_e, m: SpeechModel) => models.download(m, (share) => operator?.webContents.send('models:progress', share)))
+  ipcMain.handle('models:cancel', () => models.cancel())
+  ipcMain.handle('models:install', async (_e, m: SpeechModel) => {
+    const [zip] = await pick('Vosk', ['zip'], false)
+    if (zip) await models.install(m, zip)
+    return !!zip
+  })
+  ipcMain.handle('models:remove', (_e, m: SpeechModel) => models.remove(m))
+
+  const recording = new WavWriter()
+  const chooseFolder = async (): Promise<string | null> => {
+    if (!operator) return null
+    const r = await dialog.showOpenDialog(operator, { properties: ['openDirectory', 'createDirectory'], message: t('rec.folder') })
+    return r.canceled ? null : (r.filePaths[0] ?? null)
+  }
+  ipcMain.handle('folder:choose', chooseFolder)
+  ipcMain.handle('rec:start', async (_e, rate: number, channels: number) => {
+    let folder = store.data.settings.recordFolder
+    if (!folder) {
+      folder = (await chooseFolder()) ?? ''
+      if (!folder) return null
+      await store.save({ settings: { ...store.data.settings, recordFolder: folder } })
+      operator?.webContents.send('rec:folder', folder)
+    }
+    return recording.start(folder, rate, channels)
+  })
+  let recordingFailed = false
+  ipcMain.on('rec:data', (_e, pcm: ArrayBuffer) => {
+    const error = recording.write(pcm)
+    if (error && !recordingFailed) {
+      operator?.webContents.send('rec:error', error.message)
+      void recording.stop().catch(() => {})
+    }
+    recordingFailed = !!error
+  })
+  ipcMain.handle('rec:stop', () => recording.stop())
   ipcMain.handle('speech:stop', () => speech.stop())
   ipcMain.on('speech:audio', (_e, pcm: ArrayBuffer) => speech.audio(pcm))
 
@@ -227,6 +284,27 @@ function start(): void {
     const error = await shell.openPath(userData)
     if (error) throw new Error(error)
   })
+  ipcMain.handle('text:save', async (_e, name: string, text: string) => {
+    if (!operator) return false
+    const r = await dialog.showSaveDialog(operator, { defaultPath: join(app.getPath('documents'), basename(name)), filters: [{ name: 'JSON', extensions: ['json'] }] })
+    if (r.canceled || !r.filePath) return false
+    await writeSafe(r.filePath, text)
+    return true
+  })
+  ipcMain.handle('text:open', async () => {
+    const [path] = await pick('JSON', ['json'], false)
+    return path ? readFileSync(path, 'utf8') : null
+  })
+  ipcMain.handle('presentation:pick', async (): Promise<PickedPresentation | null> => {
+    const paths = await pick(t('song.presentation'), ['pptx', 'pdf', 'png', 'jpg', 'jpeg', 'webp'], true)
+    if (!paths.length) return null
+    const name = basename(paths[0], extname(paths[0]))
+    if (/\.pptx$/i.test(paths[0])) return { kind: 'text', name, slides: readPresentation(paths[0]) }
+    if (/\.pdf$/i.test(paths[0])) return { kind: 'pdf', name, data: readFileSync(paths[0]) }
+    const media: MediaItem[] = []
+    for (const p of paths.sort((a, b) => a.localeCompare(b, 'uk', { numeric: true }))) if (/\.(png|jpe?g|webp)$/i.test(p)) media.push(await importFile(mediaDir, p))
+    return { kind: 'images', name, media }
+  })
   ipcMain.handle('notices', () => notices.splice(0))
   ipcMain.handle('bible:remove', (_e, id: string) => bibles.remove(id))
   ipcMain.handle('media:import', async () => {
@@ -239,7 +317,9 @@ function start(): void {
   ipcMain.handle('bible:chapter', (_e, t: string, b: number, c: number) => bibles.chapter(t, b, c))
   ipcMain.handle('bible:search', (_e, t: string, q: string) => bibles.searchAll(t, q))
   ipcMain.handle('bible:parallel', (_e, t: string, s: string, b: number, c: number) => bibles.parallel(t, s, b, c))
-  ipcMain.handle('bible:quotes', (_e, t: string, text: string, fresh: number) => bibles.findQuotes(t, text, fresh))
+  ipcMain.handle('bible:quotes', (_e, t: string, text: string, fresh: number, near?: Near) => bibles.findQuotes(t, text, fresh, near))
+  ipcMain.handle('bible:closest', (_e, t: string, b: number, c: number, from: number, to: number, text: string) => bibles.closest(t, b, c, from, to, text))
+  ipcMain.handle('songs:heard', (_e, text: string, fresh: number) => songQuotes.find(text, fresh))
   // Не window.confirm: у Windows після нього поля вводу в Electron втрачають фокус.
   ipcMain.handle('confirm', async (_e, message: string, action: string) => {
     if (!operator) return false
@@ -270,6 +350,7 @@ function start(): void {
     operator.on('closed', () => {
       operator = null
       speech.stop()
+      void recording.stop().catch(console.error)
       outputs.closeAll()
     })
     load(operator, 'index')
@@ -293,7 +374,7 @@ function start(): void {
     e.preventDefault()
     speech.stop()
     obs.close()
-    void store.flush().finally(() => app.exit(0))
+    void Promise.allSettled([store.flush(), recording.stop()]).finally(() => app.exit(0))
   })
 }
 

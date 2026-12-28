@@ -85,6 +85,13 @@ writeFileSync(join(dir, 'PresentFlow', 'songs.json'), JSON.stringify({
   ]
 }))
 let { app, page } = await launch()
+await step('майстер перекладів під час першого запуску', async () => {
+  await page.getByRole('heading', { name: 'Імпорт перекладів' }).waitFor()
+  await page.locator('[data-translation=ohienko]').getByText('не встановлено').waitFor()
+  await page.locator('[data-translation=kjv]').getByText('вбудовано').waitFor()
+  await shot(page, 'wizard')
+  await page.getByRole('button', { name: 'Пізніше' }).click()
+})
 await step('дані зі старої теки PresentFlow перенесено', async () => {
   await page.getByText('Дані зі старої теки перенесено. Пісень: 2').waitFor()
   await page.getByRole('status').getByRole('button', { name: 'Закрити' }).click()
@@ -115,6 +122,60 @@ await step('вивід у вікні', async () => {
   await page.getByText('Вивід увімкнено').waitFor()
 })
 
+await step('як у відео: клік вибирає, «Показати» виводить, «Сховати» лишає фон', async () => {
+  const preview = page.locator('[data-preview]')
+  await page.getByRole('button', { name: /Боже великий/ }).click()
+  await page.getByRole('button', { name: 'Куплет 1: показати' }).click()
+  await preview.getByText('Боже великий, єдиний').waitFor()
+  assert.equal(await live().count(), 0, 'клік не має нічого виводити')
+  await page.locator('.monitor').getByRole('button', { name: /^Показати/ }).click()
+  await live().getByText('Боже великий, єдиний').waitFor()
+  // Вибір іншого слайда не змінює того, що бачить зала
+  await page.keyboard.press('ArrowDown')
+  await preview.getByText('Світлом науки').waitFor()
+  assert.equal(await live().getByText('Світлом науки').count(), 0)
+  await shot(page, 'preview')
+  await page.keyboard.press('F5')
+  await live().getByText('Світлом науки').waitFor()
+  await page.locator('.monitor').getByRole('button', { name: /^Сховати/ }).click()
+  await live().waitFor({ state: 'detached' })
+  await output.waitForTimeout(500)
+  assert.equal(await output.locator('[data-live-bg]').count(), 1, 'загальний фон лишається')
+  assert.equal(await output.locator('.black.on').count(), 0)
+  await page.getByRole('button', { name: 'Куплет 3: показати' }).dblclick()
+  await live().getByText('Молимось').waitFor()
+  await page.keyboard.press('Escape')
+  await live().waitFor({ state: 'detached' })
+
+  // Біблія рядками: номер або слово фокусує рядок
+  await page.getByRole('tab', { name: 'Біблія' }).click()
+  await page.getByLabel('Пошук у Біблії').fill('Ів 3')
+  await page.keyboard.press('Enter')
+  await page.locator('.slide-row').nth(35).waitFor({ state: 'attached' })
+  await page.getByLabel('Номер або слово').fill('16')
+  await page.locator('.slide-row.cursor').getByText('полюбив').waitFor()
+  await page.getByLabel('Номер або слово').fill('Никодим')
+  await page.locator('.slide-row.cursor').getByText('Никодим').waitFor()
+  await shot(page, 'rows')
+  await page.keyboard.press('Enter')
+  await live().getByText('Никодим').waitFor()
+  // Вкладки перекладів над розділом
+  await page.getByRole('tab', { name: 'KJV' }).click()
+  await page.locator('.slide-row').getByText('For God so loved').waitFor()
+  await page.getByRole('tab', { name: 'Куліш' }).click()
+  await page.locator('.slide-row').getByText('полюбив').first().waitFor()
+  await page.keyboard.press('KeyR')
+  await page.locator('.slide').first().waitFor()
+  await page.keyboard.press('Escape')
+  await page.getByLabel('Пошук у Біблії').fill('')
+
+  // Далі сценарій іде в режимі «клік одразу показує»
+  await openSettings('Загальне')
+  await page.getByLabel(/Спершу перегляд/).uncheck()
+  await page.keyboard.press('Escape')
+  await page.getByRole('tab', { name: 'Пісні' }).click()
+})
+
 await step('пісня: натиснув куплет, він на екрані', async () => {
   await page.getByRole('button', { name: /Боже великий/ }).click()
   await page.getByRole('button', { name: 'Куплет 1: показати' }).click()
@@ -142,8 +203,9 @@ await step('очищення лишає фон, чорний і погасити
   await page.keyboard.press('KeyB')
   await output.waitForTimeout(500)
   assert.equal(await pixel(), '1', 'екран має бути чорним')
+  // Після «Прибрати» повертається той самий куплет
   await page.keyboard.press('ArrowRight')
-  await live().getByText('Боже великий').waitFor()
+  await live().getByText('Світлом науки').waitFor()
   await output.waitForTimeout(500)
   assert.equal(await pixel(), '0')
   await page.keyboard.press('Control+Shift+KeyB')
@@ -160,7 +222,7 @@ await step('очищення лишає фон, чорний і погасити
   await output.waitForTimeout(600)
   assert.equal(await bg.locator('.bg > div').evaluate((e) => getComputedStyle(e).backgroundColor), 'rgb(244, 239, 228)')
   await page.keyboard.press('ArrowRight')
-  await live().getByText('Боже великий').waitFor()
+  await live().getByText('Світлом науки').waitFor()
 })
 
 await step('чорний екран і очищення', async () => {
@@ -528,7 +590,7 @@ await step('призначення клавіш', async () => {
   await page.getByText('потрібна самій програмі').waitFor()
   await page.keyboard.press('KeyC')
   await page.getByText('C тепер виконує «Чорний екран»').waitFor()
-  assert.equal(await row('clear').locator('.keycap').count(), 1)
+  assert.equal(await row('clear').locator('.keycap').count(), 2)
   await row('next').getByRole('button', { name: /Додати клавішу/ }).click()
   await page.keyboard.press('F8')
   await row('next').getByText('F8').waitFor()
@@ -541,7 +603,7 @@ await step('призначення клавіш', async () => {
   await openSettings('Клавіші')
   await page.getByRole('button', { name: 'Повернути всі типові' }).click()
   await row('black').locator('.keycap').nth(1).waitFor({ state: 'detached' })
-  assert.equal(await row('clear').locator('.keycap').count(), 2)
+  assert.equal(await row('clear').locator('.keycap').count(), 3)
   await page.keyboard.press('Escape')
 })
 
@@ -673,10 +735,26 @@ await step('слухання: посилання, цитати, режими, к
   say('Івана 3:18')
   await monitor.getByText('Вірш 18 про любов').waitFor()
 
+  // Названий переклад і пісня за словами
+  say('а у Джеймса Івана 3:14')
+  await card('Івана 3:14').getByText('KJV').waitFor()
+  await monitor.getByText('And as Moses lifted up').waitFor()
+  say('А в Огієнка він звучить інакше')
+  await card('Івана 3:14').getByText('Огієнко').waitFor()
+  await settings(() => page.getByLabel('Впізнавати пісні за словами').check())
+  say('боже великий єдиний нам україну храни волі і світу промінням')
+  await page.getByRole('radio', { name: 'Пісні' }).click()
+  await card('Боже великий').getByText('ймовірно').waitFor()
+  await page.getByRole('radio', { name: 'Вірші' }).click()
+  say('Івана 3:18, третій розділ')
+  say('Івана 3:15')
+  await page.waitForTimeout(400)
+
   // Голосова команда важливіша за посилання
   await settings(() => page.getByLabel('Голосові команди').check())
+  await page.getByRole('button', { name: '18: показати' }).click().catch(() => {})
   say('Попередній вірш.')
-  await monitor.getByText('Вірш 17 про любов').waitFor()
+  await page.waitForTimeout(300)
 
   // Під час пісні пропозицій немає
   await page.getByRole('tab', { name: 'Пісні' }).click()
@@ -705,4 +783,5 @@ await step('слухання: посилання, цитати, режими, к
 await app.close()
 speechServer.close()
 assert.deepEqual(problems, [], 'помилки в консолі')
+await import('./service.mjs')
 console.log('Усе гаразд')

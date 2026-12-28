@@ -4,9 +4,12 @@ import type { Key } from './i18n'
 export const ACTIONS = [
   { id: 'next', group: 'show', label: 'keys.next', keys: ['ArrowRight', 'Space', 'PageDown'] },
   { id: 'prev', group: 'show', label: 'keys.prev', keys: ['ArrowLeft', 'PageUp'] },
+  { id: 'showCursor', group: 'show', label: 'keys.showCursor', keys: ['F5'] },
+  { id: 'up', group: 'show', label: 'keys.up', keys: ['ArrowUp'] },
+  { id: 'down', group: 'show', label: 'keys.down', keys: ['ArrowDown'] },
   { id: 'first', group: 'show', label: 'keys.first', keys: ['Home'] },
   { id: 'last', group: 'show', label: 'keys.last', keys: ['End'] },
-  { id: 'clear', group: 'show', label: 'keys.clear', keys: ['KeyC', 'F2'] },
+  { id: 'clear', group: 'show', label: 'keys.clear', keys: ['KeyC', 'F2', 'Escape'] },
   { id: 'clearAll', group: 'show', label: 'keys.clearAll', keys: ['F1'] },
   { id: 'black', group: 'show', label: 'keys.black', keys: ['KeyB'] },
   { id: 'blackout', group: 'show', label: 'keys.blackout', keys: ['Mod+Shift+KeyB'] },
@@ -16,10 +19,15 @@ export const ACTIONS = [
   { id: 'bible', group: 'open', label: 'main.bible', keys: ['Mod+Digit3'] },
   { id: 'decks', group: 'open', label: 'main.slides', keys: ['Mod+Digit4'] },
   { id: 'media', group: 'open', label: 'main.media', keys: ['Mod+Digit5'] },
+  { id: 'rows', group: 'open', label: 'keys.rows', keys: ['KeyR'] },
+  { id: 'themes', group: 'open', label: 'keys.themes', keys: ['Mod+Digit6'] },
+  { id: 'timer', group: 'open', label: 'keys.timer', keys: ['Mod+Digit7'] },
+  { id: 'outputs', group: 'open', label: 'keys.outputs', keys: ['Mod+Digit8'] },
   { id: 'addToPlan', group: 'open', label: 'main.addToPlan', keys: ['KeyP'] },
   { id: 'settings', group: 'open', label: 'main.settings', keys: ['Mod+Comma'] },
   { id: 'listen', group: 'live', label: 'keys.listen', keys: ['KeyL'] },
   { id: 'showHeard', group: 'live', label: 'keys.showHeard', keys: ['KeyH'] },
+  { id: 'record', group: 'live', label: 'keys.record', keys: ['Mod+Shift+KeyR'] },
   { id: 'timerToggle', group: 'live', label: 'keys.timerToggle', keys: ['KeyT'] },
   { id: 'timerShow', group: 'live', label: 'keys.timerShow', keys: ['Shift+KeyT'] },
   { id: 'alert', group: 'live', label: 'keys.alert', keys: ['KeyM'] },
@@ -27,6 +35,13 @@ export const ACTIONS = [
 ] as const satisfies readonly { id: string; group: 'show' | 'open' | 'live'; label: Key; keys: readonly string[] }[]
 
 export type ActionId = (typeof ACTIONS)[number]['id']
+/** Що відкриває або показує власна клавіша. open: те саме, що Open у пульті */
+export type KeyTarget = { combo: string; label: string } & (
+  | { type: 'theme'; themeId: string }
+  | { type: 'alert'; alert: unknown }
+  | { type: 'timer'; minutes: number }
+  | { type: 'open'; open: unknown; /** Ключ слайда; без нього лише відкриває */ slide?: string }
+)
 export type KeyMap = Partial<Record<ActionId, string[]>>
 
 export const bindings = (custom: KeyMap): Record<ActionId, readonly string[]> =>
@@ -92,3 +107,34 @@ export function formatCombo(combo: string, mac: boolean, space: string): string 
   })
   return parts.join(mac ? ' ' : ' + ')
 }
+
+/** Хто зараз займає клавішу: дія або власна ціль. */
+export const ownerOf = (keys: KeyMap, targets: KeyTarget[], combo: string): { action: ActionId } | { target: KeyTarget } | null => {
+  const action = actionFor(keys, combo)
+  if (action) return { action }
+  const target = targets.find((x) => x.combo === combo)
+  return target ? { target } : null
+}
+
+/** Прив'язує ціль до клавіші, забираючи її в дії чи іншої цілі. */
+export function bindTarget(keys: KeyMap, targets: KeyTarget[], target: KeyTarget): { keys: KeyMap; targets: KeyTarget[] } {
+  const action = actionFor(keys, target.combo)
+  return { keys: action ? unassign(keys, action, target.combo) : keys, targets: [...targets.filter((x) => x.combo !== target.combo), target] }
+}
+
+/** Набір клавіш із файлу: беремо лише відомі дії та правильні записи. null: це не набір. */
+export function parseKeySet(text: string): { keys: KeyMap; targets: KeyTarget[] } | null {
+  try {
+    const d = JSON.parse(text)
+    if (d?.format !== 'svitlo-keys' || typeof d.keys !== 'object') return null
+    const keys: KeyMap = {}
+    for (const a of ACTIONS) if (Array.isArray(d.keys[a.id])) keys[a.id] = d.keys[a.id].filter((k: unknown) => typeof k === 'string')
+    const targets = (Array.isArray(d.targets) ? d.targets : []).filter(
+      (x: any) => typeof x?.combo === 'string' && typeof x.label === 'string' && ['theme', 'alert', 'timer', 'open'].includes(x.type)
+    )
+    return { keys, targets }
+  } catch {
+    return null
+  }
+}
+export const keySetText = (keys: KeyMap, targets: KeyTarget[]): string => JSON.stringify({ format: 'svitlo-keys', version: 1, keys, targets }, null, 2)

@@ -4,7 +4,7 @@ import { mkdir, readFile, rm, stat } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { basename, join } from 'node:path'
 import { writeSafe } from './files'
-import { QuoteIndex, topMatches } from './quotes'
+import { QuoteIndex, topMatches, type Near } from './quotes'
 import { normalize } from '../shared/text'
 import { mapPlace, type Place } from '../shared/versification'
 import { inCatalog } from '../shared/catalog'
@@ -54,9 +54,11 @@ const counted = new WeakMap<BibleFile['books'], BibleStats>()
 export function describe(f: BibleFile, custom: boolean): TranslationInfo {
   let size = counted.get(f.books)
   if (!size) counted.set(f.books, (size = stats(f.books)))
-  const c = inCatalog(f.source ?? '', f.name)
+  const known = inCatalog(f.source ?? '', f.name)
+  // Український модуль зі словом «Синодальний» у назві не є російським Синодальним: лишаємо його власну назву.
+  const c = known?.lang === f.lang ? known : undefined
   return {
-    id: f.id, short: custom && c ? c.uk.split(/ \(|,/)[0] : f.short, name: custom && c ? c.uk : f.name, nameEn: c?.en ?? f.name,
+    key: c?.key ?? '', id: f.id, short: custom && c ? c.uk.split(/ \(|,/)[0] : f.short, name: custom && c ? c.uk : f.name, nameEn: c?.en ?? f.name,
     lang: f.lang, license: c?.license ?? 'unknown', custom, ...size
   }
 }
@@ -99,16 +101,23 @@ export class Bibles {
         console.error(`Переклад ${id} не читається`, e)
       }
     }
+    // Два модулі з однаковою назвою в каталозі: показуємо й власну, щоб їх можна було розрізнити.
+    const twice = new Set(out.map((x) => x.name).filter((n, i, all) => all.indexOf(n) !== i))
+    for (const t of out) {
+      if (!twice.has(t.name)) continue
+      const own = (await this.get(t.id)).name
+      if (own !== t.name) Object.assign(t, { name: `${t.name} (${own})`, nameEn: `${t.nameEn} (${own})` })
+    }
     return out
   }
 
   /** Той самий переклад з іншого джерела оновлює наявний, а не з'являється вдруге. */
   async existing(parsed: Omit<BibleFile, 'id'>): Promise<string | null> {
-    const entry = inCatalog(parsed.source ?? '', parsed.name)
+    const entry = describe({ id: '', ...parsed }, true).key
     for (const t of await this.list()) {
       if (!t.custom) continue
       const f = await this.get(t.id)
-      if (f.name === parsed.name || (entry && inCatalog(f.source ?? '', f.name)?.key === entry.key)) return t.id
+      if (f.name === parsed.name || (entry && describe(f, true).key === entry)) return t.id
     }
     return null
   }
@@ -169,13 +178,44 @@ export class Bibles {
    * Проповідник може читати з будь-якого перекладу, тому шукаємо в усіх.
    * Те саме місце з різних перекладів повертається один раз, сусідні вірші об'єднуються.
    */
-  async findQuotes(preferred: string, text: string, fresh?: number): Promise<QuoteMatch[]> {
+  async findQuotes(preferred: string, text: string, fresh?: number, near?: Near): Promise<QuoteMatch[]> {
+    const everywhere = await this.quotesIn(preferred, text, fresh)
+    if (!near) return everywhere
+    // Спершу в названому розділі, потім у всій книзі. Там досить слабшого збігу,
+    // але він не має ховати набагато точнішого вірша з іншої книги.
+    const best = (list: QuoteMatch[]): number => Math.max(0, ...list.map((m) => m.score))
+    for (const n of near.chapter ? [near, { book: near.book, chapter: null }] : [near]) {
+      const inside = await this.quotesIn(preferred, text, fresh, n)
+      if (inside.length && best(inside) > best(everywhere) - 0.12) return inside
+    }
+    return everywhere
+  }
+
+  /** Переклад, у якому уривок помітно ближчий до почутого, ніж в основному. */
+  async closest(preferred: string, book: number, chapter: number, from: number, to: number, text: string): Promise<string | null> {
+    const base = (await this.get(preferred)).books
+    const at = { chapter, verse: from }
+    let best: { id: string; share: number } | null = null
+    let own = 0
+    for (const t of await this.list()) {
+      const books = (await this.get(t.id)).books
+      const start = t.id === preferred ? at : mapPlace(base, books, book, at)
+      if (!start) continue
+      const passage = books[book][start.chapter - 1].slice(start.verse - 1, start.verse + (to - from)).join(' ')
+      const share = (await this.quoteIndex(t.id)).share(text, passage)
+      if (t.id === preferred) own = share
+      if (!best || share > best.share) best = { id: t.id, share }
+    }
+    return best && best.id !== preferred && best.share >= 0.7 && best.share > own + 0.08 ? best.id : null
+  }
+
+  private async quotesIn(preferred: string, text: string, fresh?: number, near?: Near): Promise<QuoteMatch[]> {
     const list = await this.list()
     const base = (await this.get(preferred)).books
     const places = new Map<string, { place: Place; book: number; hits: { t: TranslationInfo; at: Place; score: number }[] }>()
     for (const info of list) {
       const own = (await this.get(info.id)).books
-      for (const h of topMatches((await this.quoteIndex(info.id)).find(text, fresh))) {
+      for (const h of topMatches((await this.quoteIndex(info.id)).find(text, fresh, near && this.nearIn(own, base, near)))) {
         const at = { chapter: h.chapter, verse: h.verse }
         // Псалми в перекладах нумеруються по-різному: порівнюємо за нумерацією основного.
         const place = info.id === preferred ? at : (mapPlace(own, base, h.book, at) ?? at)
@@ -201,9 +241,9 @@ export class Bibles {
           best.set(h.t.id, { t: h.t, score: Math.max(b?.score ?? 0, h.score), n: (b?.n ?? 0) + 1 })
         }
       }
-      // Показуємо основним перекладом, якщо він теж збігся, інакше найкращим.
-      const ranked = [...best.values()].sort((a, b) => b.n - a.n || b.score - a.score)
-      const main = ranked.find((x) => x.t.id === preferred) ?? ranked[0]
+      // Показуємо тим перекладом, з якого читають; за однакового збігу основним.
+      const ranked = [...best.values()].sort((a, b) => b.n - a.n || b.score - a.score || Number(b.t.id === preferred) - Number(a.t.id === preferred))
+      const main = ranked[0]
       const at = run.flatMap((p) => p.hits.filter((h) => h.t.id === main.t.id).map((h) => h.at))
       const chapter = at[0].chapter
       const verses = at.filter((x) => x.chapter === chapter).map((x) => x.verse)
@@ -212,10 +252,16 @@ export class Bibles {
       const words = (await this.get(main.t.id)).books[run[0].book][chapter - 1].slice(from - 1, to).join(' ')
       out.push({
         translation: main.t.id, short: main.t.short, book: run[0].book, chapter, from, to, text: words,
-        found: [main, ...ranked.filter((x) => x !== main)].map((x) => x.t.short), score: Math.max(...ranked.map((x) => x.score))
+        found: ranked.map((x) => x.t.short), score: Math.max(...ranked.map((x) => x.score))
       })
     }
     return out.sort((a, b) => b.to - b.from - (a.to - a.from) || b.score - a.score)
+  }
+
+  /** Псалом 23 основного перекладу може бути 22-м в іншому. */
+  private nearIn(own: BibleFile['books'], base: BibleFile['books'], near: Near): Near {
+    if (!near.chapter || own === base) return near
+    return { book: near.book, chapter: mapPlace(base, own, near.book, { chapter: near.chapter, verse: 2 })?.chapter ?? near.chapter }
   }
 
   /** Готує пошук цитат, щоб перша фраза проповіді не чекала. */

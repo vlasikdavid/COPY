@@ -1,3 +1,4 @@
+import { normalize } from './text'
 import type { License } from './types'
 
 export interface CatalogEntry {
@@ -31,6 +32,30 @@ export const CATALOG: CatalogEntry[] = [
   { key: 'kjv', match: /king james|\bkjv\b/i, uk: 'King James Version', en: 'King James Version', lang: 'en', license: 'ready' }
 ]
 
+/** Переклади, які майстер першого запуску чекає в теці VisioBible. */
+export const EXPECTED = ['ohienko', 'turkoniak', 'kulish', 'khomenko', 'hyzha', 'cuv', 'synodal', 'rst', 'kjv'] as const
+
+/** Основи назв, за якими проповідник називає переклад: «у Огієнка», «в Турконяка», «за Хоменком». */
+const SPOKEN: [string, RegExp][] = [
+  ['ohienko', /^огі[єе]н/], ['turkoniak', /^турконяк/], ['kulish', /^куліш/], ['khomenko', /^хоменк/], ['hyzha', /^гиж/], ['derkach', /^деркач/],
+  ['cuv', /^(кув|сучасн)/], ['synodal', /^синодальн/], ['kjv', /^(кінг|джеймс)/]
+]
+/** Слово перед назвою, без якого прізвище може означати просто людину. */
+const BEFORE = /^(у|в|за|переклад\p{L}*|перекладі|текст\p{L}*|по)$/u
+
+/** Ключ перекладу, названого у фразі, або null. */
+export function spokenTranslation(phrase: string): string | null {
+  const words = normalize(phrase).split(' ')
+  for (let i = words.length - 1; i > 0; i--) {
+    if (!BEFORE.test(words[i - 1])) continue
+    // «сучасний» сам по собі не назва: потрібне слово «переклад» поруч.
+    if (/^сучасн/.test(words[i]) && !words.slice(Math.max(0, i - 2), i + 2).some((w) => w.startsWith('переклад'))) continue
+    const hit = SPOKEN.find(([, re]) => re.test(words[i]))
+    if (hit) return hit[0]
+  }
+  return null
+}
+
 export const inCatalog = (source: string, name: string): CatalogEntry | undefined =>
   CATALOG.find((c) => c.match.test(source)) ?? CATALOG.find((c) => c.match.test(name))
 
@@ -40,5 +65,5 @@ export const isWanted = (source: string, name: string): boolean => {
   return !!c && c.key !== 'kjv'
 }
 
-/** Потрібні лише видання «Псалмоспівів». Решту пісенників можна позначити вручну. */
-export const isWantedBook = (file: string, name: string, lang: string): boolean => lang === 'uk' && /псалмосп[иі]в|psalm/i.test(`${file} ${name}`)
+/** Псалмоспіви, ПВ та інші вибрані церквою збірники, але лише українські: мову визначено за текстом. */
+export const isWantedBook = (file: string, name: string, lang: string): boolean => lang === 'uk' && (/псалмосп[иі]в|psalm|примирен|p_s_ua|primirenie/i.test(`${file} ${name}`) || /^(pv|sion)/i.test(file))

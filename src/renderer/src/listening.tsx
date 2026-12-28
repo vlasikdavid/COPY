@@ -2,19 +2,23 @@ import { t } from '../../shared/i18n'
 import { Mic, MicOff, Settings as Gear } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { formatRef } from '../../shared/bible'
-import { QUOTE_WINDOWS } from '../../shared/detect'
+import { spokenTranslation } from '../../shared/catalog'
+import { QUOTE_MIN_WORDS, QUOTE_WINDOWS, REPEAT_MS } from '../../shared/detect'
 import { DetectionBoard, type Detection } from '../../shared/detections'
+import { createEngine, type SpeechEngine } from './engines'
+import { parseSong } from '../../shared/text'
+import { Segmented } from './ui'
 import { ReferenceListener, voiceCommand, type Heard, type VoiceCommand } from '../../shared/spoken'
-import type { Settings, SpeechEvent } from '../../shared/types'
+import type { Settings, Song, SongMatch, SpeechEvent, TranslationInfo } from '../../shared/types'
 
 type Status = SpeechEvent['status']
-/** Вмикає джерело звуку. Повертає функцію зупинки. */
-export async function captureAudio(
-  s: Pick<Settings, 'speechDevice' | 'speechNoise' | 'speechGain'>,
-  onChunk: (m: { buffer: ArrayBuffer; level: number }) => void,
-  onEnded: () => void
-): Promise<() => void> {
-  const audio = { echoCancellation: false, noiseSuppression: s.speechNoise, autoGainControl: s.speechGain === 1 }
+type AudioSettings = Pick<Settings, 'speechDevice' | 'speechNoise' | 'speechGain' | 'allChannels'>
+
+/** Відкриває вибраний вхід. rate null: частота самого пристрою. */
+export async function openInput(s: AudioSettings, rate: number | null, all = s.allChannels): Promise<{ stream: MediaStream; ctx: AudioContext; source: MediaStreamAudioSourceNode }> {
+  const audio: MediaTrackConstraints = {
+    echoCancellation: false, noiseSuppression: s.speechNoise, autoGainControl: rate !== null && s.speechGain === 1, channelCount: { ideal: all ? 32 : 2 }
+  }
   const stream = await navigator.mediaDevices
     .getUserMedia({ audio: s.speechDevice ? { ...audio, deviceId: { exact: s.speechDevice } } : audio })
     .catch((e: DOMException) => {
@@ -24,7 +28,16 @@ export async function captureAudio(
           : t('listening.noAccessToTheMicrophone')
       )
     })
-  const ctx = new AudioContext({ sampleRate: 16000 })
+  const ctx = new AudioContext(rate ? { sampleRate: rate } : {})
+  const source = ctx.createMediaStreamSource(stream)
+  // discrete: канали мікшера лишаються окремими, а не зводяться в стерео.
+  source.channelInterpretation = 'discrete'
+  return { stream, ctx, source }
+}
+
+/** Звук для розпізнавання: 16 кГц, моно. Повертає функцію зупинки. */
+export async function captureAudio(s: AudioSettings, onChunk: (m: { buffer: ArrayBuffer; level: number }) => void, onEnded: () => void): Promise<() => void> {
+  const { stream, ctx, source } = await openInput(s, 16000)
   const stop = (): void => {
     stream.getTracks().forEach((x) => x.stop())
     if (ctx.state !== 'closed') void ctx.close()
@@ -32,10 +45,10 @@ export async function captureAudio(
   try {
     stream.getAudioTracks()[0].onended = onEnded
     await ctx.audioWorklet.addModule('./pcm-worklet.js')
-    const node = new AudioWorkletNode(ctx, 'pcm', { numberOfOutputs: 0 })
+    const node = new AudioWorkletNode(ctx, 'pcm', { numberOfOutputs: 0, channelInterpretation: 'discrete', processorOptions: { all: s.allChannels } })
     node.port.onmessage = (m: MessageEvent<{ buffer: ArrayBuffer; level: number }>) => onChunk(m.data)
-    const gain = new GainNode(ctx, { gain: s.speechGain })
-    ctx.createMediaStreamSource(stream).connect(gain).connect(node)
+    const gain = new GainNode(ctx, { gain: s.speechGain, channelInterpretation: 'discrete' })
+    source.connect(gain).connect(node)
     return stop
   } catch (e) {
     stop()
@@ -43,8 +56,17 @@ export async function captureAudio(
   }
 }
 
+/** Стільки після названого місця чекаємо, що його почнуть читати */
+const READING_MS = 30_000
+/** Стільки назване місце має перевагу в пошуку цитат */
+const NEAR_MS = 5 * 60_000
+
+export interface HeardSong extends SongMatch {
+  at: number
+}
+
 /** Захоплення звуку, розшифровка і пошук місць. onAuto викликається лише в автоматичному режимі. */
-export function useListening(settings: Settings, onAuto: (d: Detection) => void, onCommand: (c: VoiceCommand) => void, singing: boolean) {
+export function useListening(settings: Settings, onAuto: (d: Detection) => void, onCommand: (c: VoiceCommand) => void, singing: boolean, translations: TranslationInfo[]) {
   const [status, setStatus] = useState<Status>('off')
   const [message, setMessage] = useState('')
   const [lines, setLines] = useState<string[]>([])
@@ -57,10 +79,15 @@ export function useListening(settings: Settings, onAuto: (d: Detection) => void,
   const recent = useRef<string[]>([])
   /** Місця з попереднього проміжного тексту: показуємо лише ті, що повторилися двічі поспіль */
   const guesses = useRef<string[]>([])
+  /** Переклад, який назвав проповідник */
+  const spoken = useRef<{ key: string; at: number } | null>(null)
+  /** Останнє назване місце і текст, прочитаний після нього */
+  const lastRef = useRef<{ id: string; at: number; heard: string } | null>(null)
+  const [songs, setSongs] = useState<HeardSong[]>([])
   /** Пропозиції обробляються по черзі, хоча тексти віршів завантажуються асинхронно */
   const queue = useRef<Promise<void>>(Promise.resolve())
-  const latest = useRef({ settings, onAuto, onCommand, singing })
-  latest.current = { settings, onAuto, onCommand, singing }
+  const latest = useRef({ settings, onAuto, onCommand, singing, translations })
+  latest.current = { settings, onAuto, onCommand, singing, translations }
 
   const enqueue = useCallback((job: () => Promise<void>) => {
     queue.current = queue.current.then(job).catch(console.error)
@@ -74,19 +101,30 @@ export function useListening(settings: Settings, onAuto: (d: Detection) => void,
   }
 
   const reference = useCallback(async (h: Heard, provisional: boolean) => {
-    const { translation } = latest.current.settings
+    const { settings: { translation: main }, translations } = latest.current
+    // «У Огієнка Івана 3:16»: названий переклад стосується одного місця, далі знову діє основний.
+    const named = spoken.current && Date.now() - spoken.current.at < REPEAT_MS ? translations.find((x) => x.key === spoken.current!.key) : undefined
+    const translation = named?.id ?? main
     const text = await textOf(translation, h)
     if (text === null) return
-    const { status: result, item } = board.current.addReference(h, { text, short: '' }, Date.now(), provisional)
+    if (!provisional && h.from !== null) spoken.current = null
+    const { status: result, item } = board.current.addReference(h, { text, short: named?.short ?? '', translation: named?.id }, Date.now(), provisional)
     setFound(board.current.items)
+    if (item && named && item.translation !== named.id) {
+      board.current.setTranslation(item.id, named.id, named.short, text)
+      Object.assign(item, { translation: named.id, short: named.short, text })
+      setFound(board.current.items)
+    }
+    if (item) lastRef.current = { id: item.id, at: Date.now(), heard: '' }
     const { settings: s, onAuto: auto } = latest.current
     // Автоматично йде лише назване місце з віршем, з остаточного тексту і без Safe Mode.
     if (result !== 'repeat' && item && !provisional && s.speechMode === 'auto' && !s.safeMode && h.from !== null && h.confidence >= s.speechConfidence) auto(item)
   }, [])
 
-  useEffect(
-    () =>
-      window.svitlo.onSpeech((e) => {
+  const engine = useRef<SpeechEngine | null>(null)
+  /** Обробник однаковий для всіх рушіїв */
+  const onEvent = useCallback(
+      (e: SpeechEvent) => {
         setStatus(e.status)
         setMessage(e.message ?? '')
         if (e.status === 'off' || e.status === 'error') {
@@ -122,7 +160,13 @@ export function useListening(settings: Settings, onAuto: (d: Detection) => void,
           if (command) latest.current.onCommand(command)
           return
         }
-        for (const h of listener.current.push(text)) enqueue(() => reference(h, false))
+        const named = spokenTranslation(text)
+        if (named) spoken.current = { key: named, at: Date.now() }
+        const refs = listener.current.push(text)
+        for (const h of refs) {
+          near.current = { book: h.book, chapter: h.bookOnly ? null : h.chapter, at: Date.now() }
+          enqueue(() => reference(h, false))
+        }
         enqueue(async () => {
           board.current.dropProvisional()
           setFound(board.current.items)
@@ -130,9 +174,40 @@ export function useListening(settings: Settings, onAuto: (d: Detection) => void,
         const words = text.split(/\s+/)
         const heard = [...recent.current, ...words]
         recent.current = heard.slice(-QUOTE_WINDOWS[0])
+        enqueue(async () => {
+          // Після названого місця слухаємо, чий це текст: збіг з іншим перекладом змінює картку.
+          const r = lastRef.current
+          const d = board.current.items.find((x) => x.id === r?.id)
+          if (!r || !d || refs.length || d.from === null || Date.now() - r.at > READING_MS) return
+          // «Івана 3:16… а в Турконяка так»: переклад назвали після місця.
+          const said = named && latest.current.translations.find((x) => x.key === named)
+          if (said) {
+            spoken.current = null
+            const body = await textOf(said.id, d)
+            if (body) board.current.setTranslation(d.id, said.id, said.short, body)
+            return setFound(board.current.items)
+          }
+          if (d.translation) return
+          r.heard = `${r.heard} ${text}`.trim()
+          if (r.heard.split(' ').length < QUOTE_MIN_WORDS) return
+          const id = await window.svitlo.closest(s.translation, d.book, d.chapter, d.from, d.to ?? d.from, r.heard)
+          const info = latest.current.translations.find((x) => x.id === id)
+          if (!info) return
+          const body = await textOf(info.id, d)
+          if (body) board.current.setTranslation(d.id, info.id, info.short, body)
+          setFound(board.current.items)
+        })
+        if (s.songSuggest) {
+          window.svitlo.findSongs(heard.join(' '), words.length).then((list) => {
+            const now = Date.now()
+            const fresh = list.filter((x) => now - (songSeen.current.get(x.songId) ?? -Infinity) >= REPEAT_MS)
+            for (const x of fresh) songSeen.current.set(x.songId, now)
+            if (fresh.length) setSongs((old) => [...fresh.map((x) => ({ ...x, at: now })), ...old].slice(0, 8))
+          }, console.error)
+        }
         if (!s.quoteSuggest) return
         enqueue(async () => {
-          const list = await window.svitlo.findQuotes(s.translation, heard.join(' '), words.length)
+          const list = await window.svitlo.findQuotes(s.translation, heard.join(' '), words.length, near.current && Date.now() - near.current.at < NEAR_MS ? near.current : undefined)
           if (!board.current.addQuotes(list, Date.now())) return
           const best = board.current.items[0]
           listener.current.setContext(best.book, best.chapter, best.to)
@@ -140,16 +215,20 @@ export function useListening(settings: Settings, onAuto: (d: Detection) => void,
           for (const d of board.current.items) if (!d.text && d.translation) board.current.setText(d.id, (await textOf(d.translation, d)) ?? '')
           setFound(board.current.items)
         })
-      }),
+      },
     []
   )
 
+  const near = useRef<{ book: number; chapter: number | null; at: number } | null>(null)
+  const songSeen = useRef(new Map<string, number>())
   const attempt = useRef(0)
-  const stop = useCallback(() => {
+  const stop = useCallback(async () => {
     attempt.current++
     capture.current?.stop()
     capture.current = null
-    return window.svitlo.stopSpeech()
+    const old = engine.current
+    engine.current = null
+    await old?.stop()
   }, [])
   /** Зупинка сама надсилає стан «вимкнено», тому причину показуємо після неї. */
   const halt = useCallback(async (reason: string) => {
@@ -167,12 +246,14 @@ export function useListening(settings: Settings, onAuto: (d: Detection) => void,
     recent.current = []
     guesses.current = []
     try {
-      if (!(await window.svitlo.hasSpeechKey())) throw new Error(t('listening.firstEnterADeepgramKey'))
-      // Спершу сервіс (він же просить дозвіл macOS), потім звук.
-      if (!(await window.svitlo.startSpeech()) || run !== attempt.current) return
+      const e = createEngine(s, onEvent)
+      engine.current = e
+      // Спершу рушій (він же просить дозвіл macOS), потім звук.
+      if (!(await e.start()) || run !== attempt.current) return
       const stopCapture = await captureAudio(s, (m) => {
-        window.svitlo.speechAudio(m.buffer)
+        // Обсяг рахуємо до передачі: буфер після неї порожній.
         setLevel(m.level)
+        e.audio(m.buffer)
       }, () => void halt(t('listening.theSoundSourceWasDisconnected')))
       if (run !== attempt.current) return stopCapture()
       capture.current = { stop: stopCapture }
@@ -182,7 +263,8 @@ export function useListening(settings: Settings, onAuto: (d: Detection) => void,
   }, [])
 
   return {
-    status, message, lines, interim, level, found, start, stop,
+    status, message, lines, interim, level, found, songs, start, stop,
+    dismissSong: (at: number, id: string) => setSongs((l) => l.filter((x) => x.at !== at || x.songId !== id)),
     dismiss: (id: string) => {
       board.current.dismiss(id)
       setFound(board.current.items)
@@ -193,7 +275,9 @@ export function useListening(settings: Settings, onAuto: (d: Detection) => void,
 
 const titles = (): Record<Status, string> => ({ off: t('dialogs.off'), connecting: t('listening.connecting'), listening: t('listening.listening'), reconnecting: t('listening.reconnecting'), error: t('listening.error') })
 
-export function ListeningPanel({ state, settings, singing, mainTranslation, openSettings, onShow, onOpen }: {
+export function ListeningPanel({ state, settings, singing, mainTranslation, library, openSettings, onShow, onShowSong, onOpen }: {
+  library: Song[]
+  onShowSong: (id: string, text: string) => void
   state: ReturnType<typeof useListening>
   settings: Settings
   singing: boolean
@@ -205,6 +289,7 @@ export function ListeningPanel({ state, settings, singing, mainTranslation, open
 }) {
   const { status, message, lines, interim, level, found } = state
   const on = status === 'listening' || status === 'connecting' || status === 'reconnecting'
+  const [tab, setTab] = useState<'verses' | 'songs'>('verses')
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => {
     // Без повернення значення: scrollTo тепер повертає Promise, а React вважав би його функцією очищення.
@@ -214,7 +299,7 @@ export function ListeningPanel({ state, settings, singing, mainTranslation, open
     settings.speechMode === 'off' ? t('det.off')
     : singing && settings.holdDuringSong ? t('det.held')
     : settings.speechMode === 'auto' ? (settings.safeMode ? t('det.safe') : t('listening.aSpokenReferenceWillAppear'))
-    : found.length ? '' : t('listening.aSpokenReferenceAppearsHere')
+    : ''
   return (
     <section className="listening" aria-label={t('dialogs.sermonListening')}>
       <div className="monitor-head">
@@ -225,15 +310,18 @@ export function ListeningPanel({ state, settings, singing, mainTranslation, open
         {on ? <MicOff size={16} /> : <Mic size={16} />}{on ? t('listening.stop') : t('listening.listen')}
         <span className="end">{on ? titles()[status] : ''}</span>
       </button>
+      {on && <small className="muted">{t('aud.source', { p0: settings.speechDeviceName || t('dialogs.systemDefault') })}, {t(settings.speechEngine === 'local' ? 'offline.local' : 'offline.cloud')}</small>}
       {on && <div className="level" role="meter" aria-label={t('listening.soundLevel')}><span style={{ width: `${Math.min(100, Math.sqrt(level) * 160)}%` }} /></div>}
       {message && <p className={status === 'error' ? 'speech-error' : 'hint'}>{message}</p>}
       {(lines.length > 0 || interim) && <div className="transcript" ref={box}>{lines.join(' ')} <i>{interim}</i></div>}
       {on && note && <p className="hint">{note}</p>}
-      {found.length > 0 && (
+      {(found.length > 0 || state.songs.length > 0 || on) && (
         <>
-          <h2>{t('det.title')}</h2>
+          <Segmented label={t('det.title')} value={tab} onChange={setTab} options={[['verses', t('det.verses')], ['songs', t('det.songs')]]} />
+          {tab === 'verses' && !found.length && <p className="hint">{t('det.versesEmpty')}</p>}
+          {tab === 'songs' && !state.songs.length && <p className="hint">{t('det.songsEmpty')}</p>}
           <ul className="found">
-            {found.map((d) => {
+            {tab === 'verses' && found.map((d) => {
               const ref = formatRef(d.book, d.chapter, d.from, d.to)
               return (
                 <li key={d.id} className={d.provisional ? 'provisional' : ''}>
@@ -242,15 +330,30 @@ export function ListeningPanel({ state, settings, singing, mainTranslation, open
                       <b>{d.kind === 'quote' && d.to! > d.from! ? t('det.looksLike', { p0: ref }) : ref}</b>
                       <span className={`badge ${d.kind === 'reference' ? 'ready' : 'licensed'}`}>{t(d.kind === 'reference' ? 'det.exact' : 'det.likely')}</span>
                     </span>
-                    <small>{d.found.join(', ') || mainTranslation}</small>
+                    <small>{d.found.join(', ') || d.short || mainTranslation}</small>
                     <span className="found-text">{d.text}</span>
                   </button>
                   <div className="tools">
-                    {d.from !== null && <button className="primary" onClick={() => onShow(d)}>{t('det.show')}</button>}
+                    {d.from !== null ? <button className="primary" onClick={() => onShow(d)}>{t('det.show')}</button> : <button className="primary" onClick={() => onOpen(d)}>{t('det.open')}</button>}
                     <button aria-label={t('listening.dismiss', { p0: ref })} onClick={() => state.dismiss(d.id)}>{t('det.dismiss')}</button>
                   </div>
                 </li>
               )
+            })}
+            {tab === 'songs' && state.songs.map((h) => {
+              const song = library.find((x) => x.id === h.songId)
+              const part = song && parseSong(song.text)[h.section]
+              return song && part ? (
+                <li key={`${h.at}${h.songId}`}>
+                  <span className="found-head"><b>{song.number ? `${song.number}. ` : ''}{song.title}</b><span className="badge licensed">{t('det.likely')}</span></span>
+                  <small>{[part.label, song.book].filter(Boolean).join(', ')}</small>
+                  <span className="found-text">{part.text}</span>
+                  <div className="tools">
+                    <button className="primary" onClick={() => onShowSong(song.id, part.text)}>{t('det.show')}</button>
+                    <button aria-label={t('listening.dismiss', { p0: song.title })} onClick={() => state.dismissSong(h.at, h.songId)}>{t('det.dismiss')}</button>
+                  </div>
+                </li>
+              ) : null
             })}
           </ul>
         </>

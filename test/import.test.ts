@@ -6,7 +6,7 @@ import { strToU8, zipSync } from 'fflate'
 import { describe, expect, it } from 'vitest'
 import { importPaths } from '../src/main/import'
 import { readTxt, readVbm } from '../src/main/import/songs'
-import { inCatalog } from '../src/shared/catalog'
+import { inCatalog, isWantedBook, spokenTranslation } from '../src/shared/catalog'
 import { detectLanguage } from '../src/shared/language'
 import { makeVbm } from './vbm'
 
@@ -139,4 +139,22 @@ describe('відомі переклади', () => {
     ['UA_Gyzha', 'Гижа', 'licensed'], ["cuv'23", 'Сучасний переклад (CUV)', 'licensed'], ['RU_RST', 'РСТ', 'ready'], ['ubt2020', 'Турконяк 2020 (УБТ)', 'licensed']
   ])('%s', (folder, name, license) => expect(inCatalog(folder, '')).toMatchObject({ uk: name, license }))
   it('невідомий не вгадується', () => expect(inCatalog('XX_New', 'Новий текст')).toBeUndefined())
+})
+
+describe('переклад, названий голосом', () => {
+  it.each([
+    ['у Огієнка читаємо так', 'ohienko'], ['а в Турконяка цей вірш звучить інакше', 'turkoniak'], ['за Хоменком', 'khomenko'], ['в перекладі Куліша', 'kulish'],
+    ['у сучасному перекладі', 'cuv'], ['в синодальному перекладі написано', 'synodal']
+  ])('%s', (text, key) => expect(spokenTranslation(text)).toBe(key))
+  it('прізвище чи слово «сучасний» без прийменника перекладу не змінює', () => {
+    for (const x of ['Огієнко був митрополитом', 'сучасний світ', 'у сучасному світі', 'брат Куліш співає']) expect(spokenTranslation(x), x).toBeNull()
+  })
+})
+
+it('українські збірники вибрано наперед, інші ні', () => {
+  for (const f of ['psalm2000.vbm', 'pv3300.vbm', 'p_s_ua.vbm', 'primirenie.vbm', 'sion.vbm', 'pvSovetCerkvei.vbm']) {
+    expect(isWantedBook(f, 'Збірник', 'uk'), f).toBe(true)
+    expect(isWantedBook(f, 'Сборник', 'ru'), f).toBe(false)
+  }
+  expect(isWantedBook('glory.vbm', 'Збірник', 'uk')).toBe(false)
 })

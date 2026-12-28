@@ -15,10 +15,11 @@ const TYPES: Record<string, string> = {
   '.mp4': 'video/mp4',
   '.m4v': 'video/mp4',
   '.mov': 'video/mp4',
-  '.webm': 'video/webm'
+  '.webm': 'video/webm',
+  '.gz': 'application/gzip'
 }
 
-export const MEDIA_EXTENSIONS = Object.keys(TYPES).map((e) => e.slice(1))
+export const MEDIA_EXTENSIONS = Object.keys(TYPES).filter((e) => e !== '.gz').map((e) => e.slice(1))
 
 export async function importFile(dir: string, source: string): Promise<MediaItem> {
   const ext = extname(source).toLowerCase()

@@ -43,7 +43,7 @@ export class DetectionBoard {
   }
 
   /** new: з'явилося; confirmed: остаточний текст підтвердив проміжну пропозицію; repeat: уже було */
-  addReference(h: Heard, info: { text: string; short: string }, now: number, provisional = false): { status: 'new' | 'confirmed' | 'repeat'; item: Detection | null } {
+  addReference(h: Heard, info: { text: string; short: string; translation?: string }, now: number, provisional = false): { status: 'new' | 'confirmed' | 'repeat'; item: Detection | null } {
     const key = `${h.book}:${h.chapter}:${h.from}:${h.to}`
     if (!this.fresh(this.refs, key, now)) {
       const same = this.items.find((x) => x.kind === 'reference' && x.provisional && `${x.book}:${x.chapter}:${x.from}:${x.to}` === key)
@@ -89,6 +89,11 @@ export class DetectionBoard {
 
   setText(id: string, text: string): void {
     this.items = this.items.map((x) => (x.id === id ? { ...x, text } : x))
+  }
+
+  /** Проповідник читає з іншого перекладу, ніж основний. */
+  setTranslation(id: string, translation: string, short: string, text: string): void {
+    this.items = this.items.map((x) => (x.id === id ? { ...x, translation, short, text } : x))
   }
 
   /** Відхилене не повертається, доки не мине REPEAT_MS. */

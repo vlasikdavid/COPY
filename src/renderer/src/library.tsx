@@ -1,5 +1,5 @@
 import { getLang, t } from '../../shared/i18n'
-import { ChevronLeft, ChevronRight, FileUp, LibraryBig as Library2, Plus, StickyNote, Trash2 } from 'lucide-react'
+import { AlarmClock, Presentation, ChevronLeft, ChevronRight, FileUp, LibraryBig as Library2, Plus, StickyNote, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { BOOKS, bookName, bookShort, formatRef, parseRef } from '../../shared/bible'
 import { searchSongs, SHOWN } from '../../shared/search'
@@ -25,11 +25,13 @@ const order = new Intl.Collator('uk', { numeric: true })
 /** Більше рядків список показує помітно повільніше */
 const LIMIT = SHOWN
 
-const kinds = () => ({ song: t('library.song'), bible: t('main.bible'), media: t('main.media'), text: t('library.text'), deck: t('main.slides') })
+const kinds = () => ({ song: t('library.song'), bible: t('main.bible'), media: t('main.media'), text: t('library.text'), deck: t('main.slides'), timer: t('main.timer') })
 
 const optionName = (x: TranslationInfo): string => (getLang() === 'en' ? x.nameEn : x.name)
 
-export function PlanTab({ lib, save, setOpen, planId, editText }: Props & {
+export function PlanTab({ lib, save, setOpen, planId, editText, addSlides, addTimer }: Props & {
+  addSlides: () => void
+  addTimer: () => void
   planId: string | null
   editText: (item: Extract<PlanItem, { kind: 'text' }> | null) => void
 }) {
@@ -44,7 +46,9 @@ export function PlanTab({ lib, save, setOpen, planId, editText }: Props & {
   return (
     <>
       <div className="tools">
-        <button onClick={() => editText(null)}><StickyNote size={16} />{t('library.addText')}</button>
+        <button onClick={() => editText(null)}><StickyNote size={16} />{t('main.addText')}</button>
+        <button onClick={addSlides}><Presentation size={16} />{t('main.addSlides')}</button>
+        <button onClick={addTimer}><AlarmClock size={16} />{t('main.addTimer')}</button>
         {lib.plan.length > 0 && (
           <button
             className="quiet end"
@@ -97,7 +101,7 @@ export function PlanTab({ lib, save, setOpen, planId, editText }: Props & {
   )
 }
 
-export function SongsTab({ lib, open, setOpen, editSong, importFrom }: Props & { editSong: (s: Song | null) => void; importFrom: ImportFrom }) {
+export function SongsTab({ lib, open, setOpen, editSong, importFrom, fromPresentation }: Props & { fromPresentation: () => void; editSong: (s: Song | null) => void; importFrom: ImportFrom }) {
   const [query, setQuery] = useState('')
   const [book, setBook] = useState('')
   const sorted = useMemo(
@@ -113,6 +117,7 @@ export function SongsTab({ lib, open, setOpen, editSong, importFrom }: Props & {
       <input type="search" placeholder={t('library.searchSongsOrLyrics')} aria-label={t('library.searchSongs')} value={query} onChange={(e) => setQuery(e.target.value)} />
       <div className="tools">
         <button onClick={() => editSong(null)}><Plus size={16} />{t('library.newSong')}</button>
+        <button title={t('song.presentationHint')} onClick={fromPresentation}><Presentation size={16} />{t('song.presentation')}</button>
         <button className="quiet end" title={t('library.visiobibleVbmSongbooksAZip')} onClick={() => importFrom('songs')}><FileUp size={16} />{t('library.import')}</button>
       </div>
       {books.length > 0 && (
@@ -259,10 +264,10 @@ export function BibleTab({ lib, save, open, setOpen, fail, translations, manage,
   )
 }
 
-export function DecksTab({ lib, open, setOpen, edit }: Props & { edit: (d: CustomDeck | null) => void }) {
+export function DecksTab({ lib, open, setOpen, edit, fromPictures }: Props & { edit: (d: CustomDeck | null) => void; fromPictures: () => void }) {
   return (
     <>
-      <div className="tools"><button onClick={() => edit(null)}><Plus size={16} />{t('library.newSlides')}</button></div>
+      <div className="tools"><button onClick={() => edit(null)}><Plus size={16} />{t('library.newSlides')}</button><button onClick={fromPictures}><FileUp size={16} />{t('deck.pictures')}</button></div>
       {lib.decks.length === 0 && <Empty title={t('library.noCustomSlidesYet')}><p>{t('library.createSlidesWithTextPhotos')}</p></Empty>}
       <ul className="list">
         {lib.decks.map((d) => (

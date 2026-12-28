@@ -1,6 +1,6 @@
 import { QUOTE_MIN_WEIGHT, QUOTE_MIN_WORDS, QUOTE_PER_TRANSLATION, QUOTE_WINDOWS, quoteThreshold } from '../shared/detect'
-import { normalize } from '../shared/text'
-import type { BibleFile } from '../shared/types'
+import { normalize, parseSong } from '../shared/text'
+import type { BibleFile, Song, SongMatch } from '../shared/types'
 
 /** Рідкісне слово не має перекривати всі інші, а незнайоме має знижувати збіг. */
 const MAX_WEIGHT = 7
@@ -11,6 +11,26 @@ const CANDIDATES = 12
 
 /** Початок слова замість цілого: «полюбив» і «полюбивши» вважаємо одним. */
 export const stems = (s: string): string[] => normalize(s).split(' ').filter((w) => w.length > 1).map((w) => w.slice(0, 5))
+
+/** Місце, яке проповідник щойно назвав: спершу шукаємо в ньому. chapter null: лише книга. */
+export interface Near {
+  book: number
+  chapter: number | null
+}
+/** У названому розділі досить слабшого збігу: місце вже відоме. */
+const NEAR_EASE = { chapter: 0.75, book: 0.88 }
+const NEAR_MIN_WEIGHT = 10
+/** Слово з однією відмінною літерою (відмінок, помилка розпізнавання) важить менше за точне. */
+const ALMOST = 0.8
+
+export function similar(a: string, b: string): number {
+  if (a === b) return 1
+  if (a.length < 4 || b.length < 4 || Math.abs(a.length - b.length) > 1) return 0
+  let i = 0
+  while (i < a.length && a[i] === b[i]) i++
+  const rest = (x: string, skip: number): string => x.slice(i + skip)
+  return rest(a, 1) === rest(b, 1) || rest(a, 1) === rest(b, 0) || rest(a, 0) === rest(b, 1) ? ALMOST : 0
+}
 
 interface Verse {
   book: number
@@ -46,6 +66,14 @@ export class QuoteIndex {
     return ix
   }
 
+  /** Частка почутого, яка є в уривку (кілька віршів разом). */
+  share(text: string, passage: string): number {
+    const words = stems(text)
+    const weights = words.map((w) => this.weight(w))
+    const total = weights.reduce((a, b) => a + b, 0)
+    return total ? this.overlap(words, weights, stems(passage)) / total : 0
+  }
+
   private weight(w: string): number {
     const n = this.postings.get(w)?.length
     return n ? Math.min(MAX_WEIGHT, Math.log(this.verses.length / n)) : UNKNOWN
@@ -57,24 +85,30 @@ export class QuoteIndex {
     for (let i = 0; i < window.length; i++) {
       const row = [0]
       for (let j = 0; j < verse.length; j++) {
-        row.push(window[i] === verse[j] ? prev[j] + weights[i] : Math.max(prev[j + 1], row[j]))
+        const same = similar(window[i], verse[j])
+        row.push(Math.max(same ? prev[j] + weights[i] * same : 0, prev[j + 1], row[j]))
       }
       prev = row
     }
     return prev[verse.length]
   }
 
-  private window(words: string[]): QuoteScore[] {
+  private window(words: string[], near?: Near): QuoteScore[] {
     const weights = words.map((w) => this.weight(w))
     const total = weights.reduce((a, b) => a + b, 0)
-    const threshold = quoteThreshold(words.length)
-    if (total < QUOTE_MIN_WEIGHT) return []
+    const threshold = quoteThreshold(words.length) * (near ? (near.chapter ? NEAR_EASE.chapter : NEAR_EASE.book) : 1)
+    const minimum = near ? NEAR_MIN_WEIGHT : QUOTE_MIN_WEIGHT
+    if (total < minimum) return []
     const rough = new Map<number, number>()
     for (const [i, w] of words.entries()) {
       if (words.indexOf(w) !== i) continue
       const p = this.postings.get(w)
-      if (!p || p.length > this.verses.length * COMMON) continue
-      for (const n of p) rough.set(n, (rough.get(n) ?? 0) + weights[i])
+      if (!p || (!near && p.length > this.verses.length * COMMON)) continue
+      for (const n of p) {
+        const v = this.verses[n]
+        if (near && (v.book !== near.book || (near.chapter && v.chapter !== near.chapter))) continue
+        rough.set(n, (rough.get(n) ?? 0) + weights[i])
+      }
     }
     const hits = [...rough]
       .sort((a, b) => b[1] - a[1])
@@ -83,7 +117,7 @@ export class QuoteIndex {
         const v = this.verses[n]
         const matched = this.overlap(words, weights, v.stems)
         const score = matched / total
-        return score >= threshold && matched >= QUOTE_MIN_WEIGHT ? [{ book: v.book, chapter: v.chapter, verse: v.verse, score }] : []
+        return score >= threshold && matched >= minimum ? [{ book: v.book, chapter: v.chapter, verse: v.verse, score }] : []
       })
     // Те саме вікно майже дослівно є в одному вірші: сусідній зі схожою фразою (Ів 3:15 і 3:16) зайвий.
     const top = Math.max(0, ...hits.map((h) => h.score))
@@ -94,7 +128,7 @@ export class QuoteIndex {
    * Ковзне вікно: words це останні почуті слова, з яких fresh щойно додалися.
    * Перевіряються вікна, що закінчуються в новій частині, тож вірш може починатися будь-де.
    */
-  find(text: string, fresh = Infinity): QuoteScore[] {
+  find(text: string, fresh = Infinity, near?: Near): QuoteScore[] {
     const words = stems(text)
     if (normalize(text).split(' ').length < QUOTE_MIN_WORDS || words.length < QUOTE_MIN_WORDS - 1) return []
     const best = new Map<string, QuoteScore & { windows: Set<number> }>()
@@ -104,7 +138,7 @@ export class QuoteIndex {
       const sizes = QUOTE_WINDOWS.filter((n) => n <= end)
       for (const n of sizes.length ? sizes : [end]) {
         id++
-        for (const hit of this.window(words.slice(end - n, end))) {
+        for (const hit of this.window(words.slice(end - n, end), near)) {
           const key = `${hit.book}:${hit.chapter}:${hit.verse}`
           const old = best.get(key)
           best.set(key, { ...hit, score: Math.max(old?.score ?? 0, hit.score), windows: (old?.windows ?? new Set()).add(id) })
@@ -119,6 +153,40 @@ export class QuoteIndex {
       .filter((h) => !list.some((g) => g !== h && g.score >= h.score && g.windows.size > h.windows.size && [...h.windows].every((w) => g.windows.has(w))))
       .map(({ windows: _windows, ...h }) => h)
   }
+}
+
+/** Пісні тим самим способом: кожен куплет поводиться як вірш. */
+export class SongQuotes {
+  private built: { songs: Song[]; index: Promise<QuoteIndex> } | null = null
+  constructor(private songs: () => Song[]) {}
+
+  /** Індекс перебудовується, коли змінилася бібліотека. */
+  warm(): Promise<QuoteIndex> {
+    const songs = this.songs()
+    if (this.built?.songs !== songs) this.built = { songs, index: QuoteIndex.build(chunk(songs)) }
+    return this.built!.index
+  }
+
+  async find(text: string, fresh: number): Promise<SongMatch[]> {
+    const index = await this.warm()
+    const songs = this.built!.songs
+    const seen = new Set<string>()
+    return index.find(text, fresh).flatMap((h) => {
+      const song = songs[h.book * CHUNK + h.chapter - 1]
+      // Той самий приспів є в кількох виданнях: досить одного.
+      const title = normalize(song.title)
+      if (seen.has(title)) return []
+      seen.add(title)
+      return [{ songId: song.id, section: h.verse - 1, score: h.score }]
+    }).slice(0, QUOTE_PER_TRANSLATION)
+  }
+}
+const CHUNK = 200
+/** Порціями по 200 пісень: між порціями будова індексу поступається вікнам. */
+function chunk(songs: Song[]): string[][][] {
+  const out: string[][][] = []
+  for (let i = 0; i < songs.length; i += CHUNK) out.push(songs.slice(i, i + CHUNK).map((s) => parseSong(s.text).map((p) => p.text)))
+  return out
 }
 
 /** Кращі збіги перекладу; вірші поспіль тримаються разом, щоб не розірвати уривок. */

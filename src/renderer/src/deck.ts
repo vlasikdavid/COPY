@@ -14,6 +14,7 @@ export type Open =
   | { kind: 'media'; mediaId: string }
   | { kind: 'deck'; deckId: string }
   | { kind: 'text'; id: string; title: string; text: string }
+  | { kind: 'timer'; id: string; minutes: number }
 
 export interface DeckSlide {
   key: string
@@ -69,9 +70,10 @@ export function idleBackdrop(lib: Library): Backdrop | null {
 function songSlides(text: string, key: string, theme: ResolvedTheme, maxLines: number): DeckSlide[] {
   return parseSong(text).flatMap((s, i) => {
     const pages = splitLines(s.text, maxLines)
+    const name = s.repeat ? t('song.repeat', { p0: s.label }) : s.label
     return pages.map((t, p) => ({
       key: `${key}:${i}${pages.length > 1 ? `.${p}` : ''}`,
-      label: pages.length > 1 && s.label ? `${s.label} (${p + 1}/${pages.length})` : s.label,
+      label: pages.length > 1 && name ? `${name} (${p + 1}/${pages.length})` : name,
       slide: { type: 'text' as const, text: t, footer: '', theme }
     }))
   })
@@ -148,6 +150,13 @@ export function buildDeck(lib: Library, open: Open, chapter: Chapter, main: Tran
       const d = lib.decks.find((x) => x.id === open.deckId)
       return d ? { title: d.title, subtitle: t('deck.customSlides'), slides: deckSlides(d, lib.media) } : null
     }
+    case 'timer': {
+      const idle = idleBackdrop(lib)
+      return {
+        title: t('main.timerMinutes', { p0: open.minutes }), subtitle: t('main.timer'),
+        slides: [{ key: `timer:${open.id}`, label: `${open.minutes}:00`, slide: { type: 'canvas', background: idle?.background ?? { kind: 'color', color: '#000000' }, elements: [] } }]
+      }
+    }
     case 'text':
       return { title: open.title, subtitle: t('library.text'), slides: songSlides(open.text, `text:${open.id}`, themeFor(lib, null, lib.settings.songThemeId), 0) }
   }
@@ -165,6 +174,8 @@ export function planTitle(lib: Library, item: PlanItem): string {
       return lib.decks.find((d) => d.id === item.deckId)?.title ?? t('deck.slidesDeleted')
     case 'bible':
       return formatRef(item.book, item.chapter, item.from, item.to)
+    case 'timer':
+      return t('main.timerMinutes', { p0: item.minutes })
     case 'text':
       return item.title
   }

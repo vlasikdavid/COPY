@@ -1,9 +1,12 @@
+import { CATALOG, EXPECTED } from '../../shared/catalog'
 import { getLang, t } from '../../shared/i18n'
 import { Copy, Monitor, Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
-import { parseSong } from '../../shared/text'
+import { parseSong, structureSong } from '../../shared/text'
+import { KeyButton } from './key-button'
+import { FontFields } from './fonts'
 import { pauseTimer, resetTimer, startTimer } from '../../shared/timer'
-import type { Alert, Background, BibleStats, ImportResult, ImportScan, Library, License, LiveState, OutputRole, OutputsState, PlanItem, Song, Theme, Timer, TranslationInfo } from '../../shared/types'
+import type { Alert, Background, BibleStats, ImportResult, ImportScan, Library, License, MediaItem, LiveState, OutputRole, OutputsState, PlanItem, Song, Theme, Timer, TranslationInfo } from '../../shared/types'
 import { resolveTheme, themeName } from './deck'
 import { AlertView, Thumb, TimerText } from './slides'
 import { Check, Empty, Field, Modal, Segmented } from './ui'
@@ -48,9 +51,28 @@ export function SongDialog({ song, lib, onSave, onDelete, onClose }: {
         </Field>
       </div>
       <Field label={t('library.text')}>
-        <textarea rows={16} value={draft.text} placeholder={t('dialogs.verse1FirstLineSecond')} onChange={(e) => set({ text: e.target.value })} />
+        <textarea rows={16} value={draft.text} placeholder={t('dialogs.verse1FirstLineSecond')} onChange={(e) => set({ text: e.target.value })} onPaste={(e) => {
+          // Вставлено всю пісню в порожнє поле: одразу ділимо на частини.
+          const pasted = e.clipboardData.getData('text/plain')
+          if (draft.text.trim() || !pasted.includes('\n')) return
+          e.preventDefault()
+          set({ text: structureSong(pasted) })
+        }} />
       </Field>
+      <div className="tools"><button disabled={!draft.text.trim()} onClick={() => set({ text: structureSong(draft.text) })}>{t('song.split')}</button></div>
+      <p className="hint">{t('song.splitHint')}</p>
       <p className="hint">{t('dialogs.anEmptyLineStartsA', { p0: parseSong(draft.text).length })}</p>
+    </Modal>
+  )
+}
+
+export function MinutesDialog({ onSave, onClose }: { onSave: (m: number) => void; onClose: () => void }) {
+  const [minutes, setMinutes] = useState(5)
+  return (
+    <Modal title={t('main.timer')} onClose={onClose} footer={<button className="primary end" onClick={() => onSave(minutes)}>{t('dialogs.save')}</button>}>
+      <Field label={t('main.minutesAsk')}>
+        <input autoFocus type="number" min={1} max={180} value={minutes} onChange={(e) => setMinutes(Math.min(180, Math.max(1, Math.floor(Number(e.target.value) || 1))))} onKeyDown={(e) => e.key === 'Enter' && onSave(minutes)} />
+      </Field>
     </Modal>
   )
 }
@@ -88,7 +110,7 @@ export function TextDialog({ item, onSave, onClose }: {
 
 const sample = (): string => t('dialogs.amazingGraceHowSweetThe')
 
-export function ThemesDialog({ lib, save, onClose }: { lib: Library; save: Save; onClose: () => void }) {
+export function ThemesDialog({ lib, save, importMedia, onClose }: { lib: Library; save: Save; importMedia: () => Promise<MediaItem[]>; onClose: () => void }) {
   const [id, setId] = useState(lib.settings.songThemeId)
   const theme = lib.themes.find((t) => t.id === id) ?? lib.themes[0]
   const set = (p: Partial<Theme>): void => save({ themes: lib.themes.map((t) => (t.id === theme.id ? { ...t, ...p } : t)) })
@@ -98,6 +120,11 @@ export function ThemesDialog({ lib, save, onClose }: { lib: Library; save: Save;
     if (kind === 'color') set({ background: { kind, color: '#101820' } })
     if (kind === 'gradient') set({ background: { kind, from: '#14182c', to: '#33406b' } })
     if (kind === 'media' && lib.media[0]) set({ background: { kind, mediaId: lib.media[0].id }, dim: 0.4 })
+  }
+  /** Картинка копіюється в теку програми й одразу стає фоном теми. */
+  const picture = async (): Promise<void> => {
+    const [m] = await importMedia()
+    if (m) set({ background: { kind: 'media', mediaId: m.id }, dim: theme.dim || 0.35 })
   }
   const add = (source: Theme, name: string): void => {
     const copy = { ...source, id: crypto.randomUUID(), name }
@@ -145,6 +172,7 @@ export function ThemesDialog({ lib, save, onClose }: { lib: Library; save: Save;
               </select>
             )}
           </div>
+          <div className="tools"><button onClick={() => void picture()}>{t('theme.picture')}</button></div>
           {lib.media.length === 0 && <p className="hint">{t('dialogs.toUseAnImageOr')}</p>}
           <Field label={t('dialogs.darkenBackground', { p0: Math.round(theme.dim * 100) })}><input type="range" min={0} max={0.9} step={0.05} value={theme.dim} onChange={(e) => set({ dim: Number(e.target.value) })} /></Field>
           <div className="columns">
@@ -156,10 +184,15 @@ export function ThemesDialog({ lib, save, onClose }: { lib: Library; save: Save;
             <Segmented label={t('dialogs.position')} value={theme.position} onChange={(position) => set({ position })} options={[['top', t('dialogs.top')], ['center', t('dialogs.middle')], ['bottom', t('dialogs.bottom')]]} />
           </div>
           <div className="columns">
-            <Check label={t('dialogs.bold')} checked={theme.bold} onChange={(bold) => set({ bold })} />
+            <Check label={t('dialogs.bold')} checked={theme.bold} onChange={(bold) => set({ bold, weight: undefined })} />
             <Check label={t('dialogs.capitalLetters')} checked={theme.uppercase} onChange={(uppercase) => set({ uppercase })} />
           </div>
+          <FontFields
+            family={theme.family ?? ''} weight={theme.weight ?? (theme.bold ? 700 : 450)} shadow={theme.shadow ?? 0}
+            onChange={(p) => set({ ...p, ...(p.weight ? { bold: p.weight >= 600 } : {}) })}
+          />
           <div className="tools">
+            <KeyButton target={{ type: 'theme', themeId: theme.id, label: t('keys.targetTheme', { p0: themeName(theme) }) }} />
             <button disabled={theme.id === lib.settings.songThemeId} onClick={() => save({ settings: { ...lib.settings, songThemeId: theme.id } })}>{theme.id === lib.settings.songThemeId ? t('dialogs.defaultForSongs') : t('dialogs.useForSongs')}</button>
             <button disabled={theme.id === lib.settings.bibleThemeId} onClick={() => save({ settings: { ...lib.settings, bibleThemeId: theme.id } })}>{theme.id === lib.settings.bibleThemeId ? t('dialogs.defaultForBible') : t('dialogs.useForBible')}</button>
             <button aria-pressed={theme.id === lib.settings.idleThemeId} title={t('dialogs.theBackgroundShownWhenThere')} onClick={() => save({ settings: { ...lib.settings, idleThemeId: theme.id === lib.settings.idleThemeId ? null : theme.id } })}>{theme.id === lib.settings.idleThemeId ? t('dialogs.stopUsingAsIdleBackground') : t('dialogs.useAsIdleBackground')}</button>
@@ -208,6 +241,7 @@ export function TimerDialog({ timer, updateLive, onClose }: { timer: Timer; upda
       <div className="tools">
         <button className="primary" onClick={() => update(timer.running ? pauseTimer(timer, Date.now()) : startTimer(timer, Date.now()))}>{timer.running ? t('dialogs.pause') : t('dialogs.start')}</button>
         <button onClick={() => update(resetTimer(timer))}>{t('dialogs.reset')}</button>
+        {timer.kind === 'countdown' && minutes > 0 && <KeyButton target={{ type: 'timer', minutes, label: t('main.timerMinutes', { p0: minutes }) }} />}
       </div>
       <p className="hint">{t('dialogs.whenThereIsTextOn')}</p>
     </Modal>
@@ -282,6 +316,7 @@ export function AlertDialog({ live, saved, onSaved, updateLive, onClose }: {
             {saved.map((a) => (
               <li key={a.text}>
                 <button className="quiet" onClick={() => setDraft(a)}>{a.text}</button>
+                <KeyButton target={{ type: 'alert', alert: a, label: t('keys.targetAlert', { p0: a.text.slice(0, 40) }) }} />
                 <button className="icon end" aria-label={t('alert.forget', { p0: a.text })} onClick={() => onSaved(saved.filter((x) => x !== a))}><Trash2 size={15} /></button>
               </li>
             ))}
@@ -423,6 +458,41 @@ export function ImportDialog({ scan, commit, onClose }: { scan: ImportScan; comm
       )}
       {!done && others > 0 && <div><button onClick={() => setAll(true)}>{t('imp.others', { p0: others })}</button></div>}
       {scan.failed.length > 0 && <div><h3>{t('dialogs.couldNotRead')}</h3><ul className="hint">{scan.failed.map((f, i) => <li key={i}>{f}</li>)}</ul></div>}
+    </Modal>
+  )
+}
+
+/** Перший запуск: які переклади вже є і звідки взяти решту. */
+export function WizardDialog({ translations, pick, onClose }: {
+  translations: TranslationInfo[]
+  pick: (source: 'folder' | 'bible') => void
+  onClose: () => void
+}) {
+  return (
+    <Modal
+      title={t('wiz.title')}
+      onClose={onClose}
+      footer={
+        <>
+          <button onClick={onClose}>{t('wiz.later')}</button>
+          <button className="end" onClick={() => pick('bible')}>{t('wiz.file')}</button>
+          <button className="primary" onClick={() => pick('folder')}>{t('wiz.folder')}</button>
+        </>
+      }
+    >
+      <p>{t('wiz.intro')}</p>
+      <ul className="pick">
+        {EXPECTED.map((key) => {
+          const entry = CATALOG.find((c) => c.key === key)!
+          const have = translations.find((x) => x.key === key)
+          return (
+            <li key={key} data-translation={key}>
+              <b>{getLang() === 'en' ? entry.en : entry.uk}</b>
+              <span className={`badge end ${have ? 'ready' : ''}`}>{have ? (have.custom ? t('wiz.installed') : t('wiz.builtin')) : t('wiz.missing')}</span>
+            </li>
+          )
+        })}
+      </ul>
     </Modal>
   )
 }

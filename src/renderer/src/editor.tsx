@@ -114,8 +114,8 @@ export function SlideEditor({ deck, media, onSave, onDelete, onImport, onClose }
     setCurrent(slides[Math.min(i, slides.length - 1)]?.id ?? '')
     setSelected(null)
   }
-  const addImage = async (): Promise<void> => {
-    const items = media.length ? media : await onImport()
+  const addImage = async (fresh: boolean): Promise<void> => {
+    const items = media.length && !fresh ? media : await onImport()
     if (items[0]) add({ id: id(), type: 'image', x: 25, y: 20, w: 50, h: 60, opacity: 1, mediaId: items[0].id, fit: 'contain' })
   }
 
@@ -224,7 +224,8 @@ export function SlideEditor({ deck, media, onSave, onDelete, onImport, onClose }
         <div className="editor-main">
           <div className="tools">
             <button disabled={!page} onClick={() => add(text({}))}><Type size={16} />{t('library.text')}</button>
-            <button disabled={!page} onClick={() => void addImage()}><Image size={16} />{t('editor.imageOrVideo')}</button>
+            <button disabled={!page} onClick={() => void addImage(false)}><Image size={16} />{t('editor.imageOrVideo')}</button>
+            <button disabled={!page} onClick={() => void addImage(true)}><Image size={16} />{t('deck.addPicture')}</button>
             <button disabled={!page} onClick={() => add({ id: id(), type: 'shape', shape: 'round', x: 30, y: 35, w: 40, h: 30, opacity: 0.8, color: '#f2b84b' })}><Square size={16} />{t('editor.rectangle')}</button>
             <button disabled={!page} onClick={() => add({ id: id(), type: 'shape', shape: 'ellipse', x: 39, y: 30, w: 22.5, h: 40, opacity: 0.8, color: '#f2b84b' })}><Circle size={16} />{t('editor.circle')}</button>
             <button className="end" disabled={!past.length} onClick={undo}><Undo2 size={16} />{t('editor.undo')}</button>
@@ -313,6 +314,7 @@ export function SlideEditor({ deck, media, onSave, onDelete, onImport, onClose }
                   </span>
                 )}
                 {bg.kind === 'media' && <select aria-label={t('dialogs.backgroundFile')} value={bg.mediaId} onChange={(e) => setBg({ kind: 'media', mediaId: e.target.value })}>{media.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</select>}
+                <button onClick={async () => { const [m] = await onImport(); if (m) setBg({ kind: 'media', mediaId: m.id }) }}>{t('theme.picture')}</button>
                 <button onClick={() => change({ ...draft, slides: draft.slides.map((s) => ({ ...s, background: bg })) })}>{t('editor.applyToAllSlides')}</button>
                 <p className="hint">{t('editor.clickAnItemOnThe')}</p>
               </>

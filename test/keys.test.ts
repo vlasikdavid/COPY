@@ -7,7 +7,7 @@ describe('гарячі клавіші', () => {
   it('типові не повторюються і не зарезервовані', () => {
     const all = ACTIONS.flatMap((a) => a.keys as readonly string[])
     expect(new Set(all).size).toBe(all.length)
-    expect(all.filter(isReserved)).toEqual([])
+    expect(all.filter((k) => k !== 'Escape' && isReserved(k))).toEqual([])
   })
   it('Ctrl і ⌘ рівнозначні, модифікатор сам по собі нічого не означає', () => {
     expect(press('KeyK', { ctrlKey: true })).toBe('Mod+KeyK')
@@ -20,10 +20,10 @@ describe('гарячі клавіші', () => {
     expect(taken).toBe('black')
     expect(actionFor(map, 'KeyB')).toBe('clear')
     expect(bindings(map).black).toEqual([])
-    expect(bindings(map).clear).toEqual(['KeyC', 'F2', 'KeyB'])
+    expect(bindings(map).clear).toEqual(['KeyC', 'F2', 'Escape', 'KeyB'])
     const back = resetAction(map, 'black')
     expect(actionFor(back, 'KeyB')).toBe('black')
-    expect(bindings(back).clear).toEqual(['KeyC', 'F2'])
+    expect(bindings(back).clear).toEqual(['KeyC', 'F2', 'Escape'])
     expect(actionFor(unassign({}, 'black', 'KeyB'), 'KeyB')).toBeNull()
   })
   it('системні поєднання зайняті, а літери не діють у полях вводу', () => {

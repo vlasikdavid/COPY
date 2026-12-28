@@ -34,6 +34,7 @@ it('наперед вибрано лише потрібні переклади �
 it('голосова команда лише окремою фразою', () => {
   expect(voiceCommand('Наступний слайд.')).toBe('next')
   expect(voiceCommand('Чорний екран')).toBe('black')
-  expect(voiceCommand('І наступний слайд нашого життя')).toBeNull()
+  expect(voiceCommand('опа, наступний слайд, опа')).toBe('next')
+  expect(voiceCommand('І наступний вірш нашого розділу')).toBeNull()
   expect(['наступний вірш', 'next verse', 'previous verse', 'show blank', 'kill live', 'прибери все'].map(voiceCommand)).toEqual(['next', 'next', 'prev', 'black', 'clearAll', 'clearAll'])
 })

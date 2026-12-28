@@ -89,15 +89,18 @@ export function TextView({ text, footer, theme, second }: Omit<TextSlide, 'type'
   const content = useRef<HTMLDivElement>(null)
   const fill = theme.fill ?? true
   const layout = useContext(LayoutContext)
-  useFit(box, content, fill ? null : theme.size, layout.maxSize, text.includes('\n'), [text, footer, theme, fill, second?.text, second?.footer, second?.layout, layout.margin, layout.maxSize, layout.lineHeight])
+  useFit(box, content, fill ? null : theme.size, layout.maxSize, text.includes('\n'), [text, footer, theme, fill, second?.text, second?.footer, second?.layout, layout.margin, layout.maxSize, layout.lineHeight, layout.family, layout.weight])
+  const family = layout.family || theme.family
+  const weight = layout.weight || theme.weight || (theme.bold ? 700 : 450)
+  const shadow = layout.shadow ?? theme.shadow ?? 0
   const block = (t: string, f: string, extra = ''): ReactNode => (
     <div className={`block ${extra}`}>
-      <div dir="auto" className="words" style={{ fontWeight: theme.bold ? 700 : 450, textTransform: theme.uppercase ? 'uppercase' : 'none' }}>{t}</div>
+      <div dir="auto" className="words" style={{ fontWeight: weight, textTransform: theme.uppercase ? 'uppercase' : 'none' }}>{t}</div>
       {f && <div className="footer">{f}</div>}
     </div>
   )
   return (
-    <div ref={box} className={`slide-text ${fill ? 'fill' : ''} ${theme.position} font-${theme.font}`} style={{ color: theme.textColor, textAlign: theme.align, inset: `${layout.margin * 1.15}cqh ${layout.margin}cqw`, ['--line' as string]: layout.lineHeight }}>
+    <div ref={box} className={`slide-text ${fill ? 'fill' : ''} ${theme.position} font-${theme.font}`} style={{ color: theme.textColor, textAlign: theme.align, inset: `${layout.margin * 1.15}cqh ${layout.margin}cqw`, ['--line' as string]: layout.lineHeight, fontFamily: family ? `"${family}", sans-serif` : undefined, textShadow: shadow ? `0 0.25cqh ${1.4 * shadow + 0.2}cqh rgb(0 0 0 / ${shadow}), 0 0 ${3 * shadow}cqh rgb(0 0 0 / ${shadow * 0.7})` : undefined }}>
       <div ref={content} className={`content ${second ? second.layout : ''}`}>
         {block(text, footer)}
         {second && block(second.text, second.footer, 'second')}

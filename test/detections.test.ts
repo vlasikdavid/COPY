@@ -3,8 +3,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { Bibles } from '../src/main/bibles'
+import { similar, SongQuotes } from '../src/main/quotes'
 import { DetectionBoard } from '../src/shared/detections'
-import type { QuoteMatch } from '../src/shared/types'
+import type { QuoteMatch, Song } from '../src/shared/types'
 
 describe('цитати без посилання', () => {
   let b: Bibles
@@ -26,6 +27,35 @@ describe('цитати без посилання', () => {
   it('кілька віршів поспіль стають одним уривком', async () => {
     const text = 'For God so loved the world, that he gave his only begotten Son, that whosoever believeth in him should not perish, but have everlasting life. For God sent not his Son into the world to condemn the world; but that the world through him might be saved. He that believeth on him is not condemned'
     expect((await find(text))[0]).toBe('KJV 43:3:16-18')
+  })
+  it('одна відмінна літера не заважає', async () => {
+    expect(similar('полюб', 'полуб')).toBeGreaterThan(0)
+    expect(similar('бог', 'бік')).toBe(0)
+    expect(await find('for God so loved the worlt that he gawe his only begotten son')).toEqual(['KJV 43:3:16'])
+  })
+  it('у названому розділі досить слабшого збігу, інакше шукає скрізь', async () => {
+    const weak = 'the wind goes where it wants and you hear a sound but cannot tell from where'
+    expect(await find(weak)).toEqual([])
+    const near = await b.findQuotes('kjv', weak, undefined, { book: 42, chapter: 3 })
+    expect([near[0].book, near[0].chapter, near[0].from]).toEqual([42, 3, 8])
+    const far = await b.findQuotes('kjv', 'For God so loved the world', undefined, { book: 0, chapter: 1 })
+    expect([far[0].book, far[0].chapter, far[0].from]).toEqual([42, 3, 16])
+    // Слабкий збіг у названій книзі не ховає точного в іншій
+    const exact = await b.findQuotes('kjv', 'for he that eateth and drinketh unworthily eateth and drinketh damnation to himself', undefined, { book: 42, chapter: 3 })
+    expect([exact[0].book, exact[0].chapter, exact[0].from]).toEqual([45, 11, 29])
+  })
+  it('визначає, з якого перекладу читають назване місце', async () => {
+    expect(await b.closest('kp', 42, 3, 16, 16, 'for God so loved the world that he gave')).toBe('kjv')
+    expect(await b.closest('kjv', 42, 3, 16, 16, 'for God so loved the world that he gave')).toBeNull()
+    expect(await b.closest('kp', 42, 3, 16, 16, 'дорогі друзі подумаймо про це сьогодні')).toBeNull()
+  })
+  it('пісня за словами куплета', async () => {
+    const song = (id: string, title: string, text: string): Song => ({ id, title, author: '', text, themeId: null })
+    const songs = [song('a', 'Боже великий', '[Куплет 1]\nБоже великий, єдиний,\nНам Україну храни,\nВолі і світу промінням\nТи її осіни.\n\n[Куплет 2]\nСвітлом науки і знання\nНас, дітей, просвіти'), song('b', 'Інша', 'Хвала Тобі за небо і землю, за море і гори')]
+    for (let i = 0; i < 60; i++) songs.push(song(`f${i}`, `Пісня ${i}`, `Рядок номер ${i} про радість та надію\nслово${i} друге${i} третє${i}`))
+    const q = new SongQuotes(() => songs)
+    expect(await q.find('світлом науки і знання нас дітей просвіти', 99)).toMatchObject([{ songId: 'a', section: 1 }])
+    expect(await q.find('добрий день дорогі друзі як ваші справи сьогодні', 99)).toEqual([])
   })
   it('шум і короткі фрази нічого не дають', async () => {
     for (const t of ['і', 'бог', 'так', 'і бог так', 'and he said', 'і сказав він їм', 'and he said unto them', 'good morning everyone and welcome to our service today please sit down', 'ми дуже раді бачити вас сьогодні в нашій церкві разом із родинами']) {

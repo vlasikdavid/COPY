@@ -1,21 +1,25 @@
 import { setLang, t } from '../../shared/i18n'
-import { AlarmClock, BookOpen, Image, ListMusic, Megaphone, MonitorUp, Music, Palette, Pencil, Plus, Presentation, Search, Settings as Gear, Trash2, X } from 'lucide-react'
+import { AlarmClock, ChevronDown, ChevronUp, BookOpen, Image, ListMusic, Megaphone, MonitorUp, Music, Palette, Pencil, Plus, Presentation, Search, Settings as Gear, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import type { BibleOpen, CustomDeck, HistoryItem, ImportResult, ImportScan, Library, LiveState, MediaItem, OutputsState, PlanItem, Song, TranslationInfo } from '../../shared/types'
+import type { Alert, BibleOpen, CustomDeck, HistoryItem, Settings, ImportResult, ImportScan, Library, LiveState, MediaItem, OutputsState, PlanItem, Song, TranslationInfo } from '../../shared/types'
 import { formatRef } from '../../shared/bible'
-import { actionFor, comboOf, isTyping, type ActionId } from '../../shared/keys'
-import { pauseTimer, startTimer } from '../../shared/timer'
+import { actionFor, comboOf, isTyping, type ActionId, type KeyTarget } from '../../shared/keys'
+import { pauseTimer, resetTimer, startTimer } from '../../shared/timer'
 import { indexSongs } from '../../shared/search'
 import { normalize } from '../../shared/text'
 import { buildDeck, idleBackdrop, type Chapter, type DeckSlide, type Open } from './deck'
 import { newDeck, SlideEditor } from './editor'
+import { KeyButton, SettingsContext } from './key-button'
 import { useLang } from './lang'
-import { SettingsDialog, shortcut, type Section } from './settings'
+import { pdfPages } from './presentation'
+import { Rows } from './rows'
+import { useAudioRecorder } from './recorder'
+import { RecordTime, SettingsDialog, shortcut, type Section } from './settings'
 import { QuickSearch } from './quick-search'
 import type { Detection } from '../../shared/detections'
 import { ListeningPanel, useListening } from './listening'
-import { AlertDialog, ImportDialog, OutputsDialog, SongDialog, TextDialog, ThemesDialog, TimerDialog, TranslationsDialog } from './dialogs'
+import { AlertDialog, ImportDialog, MinutesDialog, OutputsDialog, SongDialog, TextDialog, ThemesDialog, TimerDialog, TranslationsDialog, WizardDialog } from './dialogs'
 import { BibleTab, DecksTab, MediaTab, PlanTab, SongsTab, type Tab } from './library'
 import { backgroundOf, LayoutContext, LiveView, Thumb, TimerText } from './slides'
 import { CrashGuard, Empty, Segmented } from './ui'
@@ -25,9 +29,11 @@ import './operator.css'
 type DialogState =
   | { kind: 'themes' | 'timer' | 'alert' | 'outputs' | 'search' }
   | { kind: 'settings'; section: Section }
-  | { kind: 'deck'; deck: CustomDeck }
+  | { kind: 'deck'; deck: CustomDeck; plan?: boolean }
+  | { kind: 'minutes' }
   | { kind: 'import'; scan: ImportScan }
   | { kind: 'translations' }
+  | { kind: 'wizard' }
   | { kind: 'song'; song: Song | null }
   | { kind: 'text'; item: Extract<PlanItem, { kind: 'text' }> | null }
 
@@ -49,6 +55,7 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
   const [open, setOpenState] = useState<Open | null>(null)
   const [planId, setPlanId] = useState<string | null>(null)
   const [chapter, setChapter] = useState<Chapter>({ id: '', verses: [], second: [] })
+  const [cursor, setCursor] = useState<string | null>(null)
   const [dialog, setDialog] = useState<DialogState | null>(null)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -89,12 +96,21 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
     }
   }, [fail, update])
 
-  const reload = useCallback(async () => setTranslations(await window.svitlo.translations()), [])
+  const reload = useCallback(async () => {
+    const list = await window.svitlo.translations()
+    setTranslations(list)
+    return list
+  }, [])
 
   useEffect(() => {
     const offLive = window.svitlo.onLive(accept)
     const offOutputs = window.svitlo.onOutputs(setOutputs)
-    reload().catch(fail)
+    reload().then((list) => {
+      if (initial.settings.wizardDone) return
+      // Майстер з'являється один раз, якщо власних перекладів ще немає.
+      save({ settings: { ...initial.settings, wizardDone: true } })
+      if (!list.some((x) => x.custom)) setDialog((d) => d ?? { kind: 'wizard' })
+    }).catch(fail)
     window.svitlo.notices().then((n) => n.length && setNotice(n.join(' ')), fail)
     return () => {
       offLive()
@@ -131,6 +147,7 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
   }
 
   const setOpen = useCallback((o: Open, plan?: string) => {
+    setCursor(null)
     setOpenState(o)
     setPlanId(plan ?? null)
   }, [])
@@ -165,7 +182,7 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
   }, [chapterId, from, loading])
 
   const remember = (title: string, s: DeckSlide): void => {
-    if (!open || open.kind === 'media' || open.kind === 'text') return
+    if (!open || open.kind === 'media' || open.kind === 'text' || open.kind === 'timer') return
     const at: HistoryItem['open'] = open.kind === 'bible' && s.verses ? { ...open, from: s.verses[0], to: s.verses[1] } : open
     const name = open.kind === 'bible' && s.verses ? formatRef(open.book, open.chapter, ...s.verses) : title
     if (lib.history[0]?.title === name) return
@@ -174,6 +191,7 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
   const show = (i: number): void => {
     const s = deck?.slides[i]
     if (!s) return
+    const wasTimer = liveRef.current.key?.startsWith('timer:')
     update({
       key: s.key,
       slide: s.slide,
@@ -182,29 +200,68 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
       black: false,
       blackout: false
     })
+    setCursor(s.key)
+    if (open?.kind === 'timer') {
+      update({ timer: startTimer({ ...resetTimer(liveRef.current.timer), kind: 'countdown', durationMs: open.minutes * 60_000, onScreen: true }, Date.now()) })
+    } else if (wasTimer) update({ timer: { ...liveRef.current.timer, onScreen: false } })
     remember(deck.title, s)
     grid.current?.querySelector(`[data-key="${CSS.escape(s.key)}"]`)?.scrollIntoView({ block: 'nearest' })
+  }
+  /** Перший і останній слайд, які належать елементу плану: для вибраних віршів це лише вони. */
+  const bounds = (): [number, number] => {
+    const all = deck?.slides ?? []
+    const first = all.findIndex(inRange)
+    if (!planId || first < 0) return [0, all.length - 1]
+    return [first, all.findLastIndex(inRange)]
   }
   const step = (dir: 1 | -1): void => {
     if (!deck) return
     const at = deck.slides.findIndex((s) => s.key === liveRef.current.key)
-    if (at >= 0) show(at + dir)
-    else if (dir === 1) show(Math.max(0, deck.slides.findIndex(inRange)))
+    if (at < 0) {
+      if (dir === 1) show(Math.max(0, cursorIndex()))
+      return
+    }
+    const [first, last] = bounds()
+    if (at + dir >= first && at + dir <= last) return show(at + dir)
+    // Кінець пісні чи уривка: переходимо до сусіднього елемента плану.
+    const i = lib.plan.findIndex((x) => x.id === planId)
+    const next = i < 0 ? undefined : lib.plan[i + dir]
+    if (next) goLive(next, undefined, next.id, dir === 1 ? 'first' : 'last')
+    else if (i < 0) show(at + dir)
+  }
+  /** Вибраний для перегляду слайд. Якщо нічого не вибрано: названий вірш, показаний слайд або перший. */
+  const cursorIndex = (): number => {
+    const all = deck?.slides ?? []
+    const i = all.findIndex((s) => s.key === cursor)
+    if (i >= 0) return i
+    const named = all.findIndex(inRange)
+    if (named >= 0) return named
+    return Math.max(0, all.findIndex((s) => s.key === live.key))
+  }
+  const pick = (i: number): void => {
+    const s = deck?.slides[i]
+    if (!s) return
+    setCursor(s.key)
+    grid.current?.querySelector(`[data-key="${CSS.escape(s.key)}"]`)?.scrollIntoView({ block: 'nearest' })
   }
   // Показ місця, розділ якого ще завантажується: виконується, щойно слайди готові.
-  const [queued, setQueued] = useState<{ open: Open; line?: string } | null>(null)
+  const [queued, setQueued] = useState<{ open: Open; line?: string; at?: 'first' | 'last' } | null>(null)
   useEffect(() => {
     if (!queued || !deck || open !== queued.open) return
     setQueued(null)
+    if (queued.at) {
+      const [first, last] = bounds()
+      return show(queued.at === 'first' ? first : last)
+    }
     const line = normalize(queued.line ?? '')
     const i = open.kind !== 'bible' ? Math.max(0, line ? deck.slides.findIndex((s) => s.slide.type === 'text' && normalize(s.slide.text).includes(line)) : 0) : deck.slides.findIndex(inRange)
     if (deck.slides[i]) show(i)
     else fail(t('main.thisTranslationDoesNotHave'))
   }, [queued, deck, open])
   /** Відкриває і одразу показує залі. line: який рядок пісні шукали. */
-  const goLive = (o: Open, line?: string): void => {
-    setOpen(o)
-    setQueued({ open: o, line })
+  const goLive = (o: Open, line?: string, plan?: string, at?: 'first' | 'last'): void => {
+    setOpen(o, plan)
+    setQueued({ open: o, line, at })
   }
 
   const toOpen = (d: Detection): BibleOpen => ({
@@ -215,7 +272,7 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
     goLive(toOpen(d))
   }
   const singing = !!live.key?.startsWith('song:') && !live.black && !live.blackout
-  const listening = useListening(lib.settings, showDetection, (c) => ({ next: () => step(1), prev: () => step(-1), black, clear, clearAll })[c](), singing)
+  const listening = useListening(lib.settings, showDetection, (c) => ({ next: () => step(1), prev: () => step(-1), black, clear, clearAll })[c](), singing, translations)
   useEffect(() => {
     if (open?.kind === 'bible') listening.setContext(open.book, open.chapter, open.to ?? open.from)
   }, [open])
@@ -235,9 +292,42 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
     if (idle && !liveRef.current.slide) update({ backdrop: idle })
   }, [idleKey])
 
+  const viewKey = open?.kind === 'bible' ? 'viewBible' : 'viewSongs'
+  const rows = open?.kind !== 'media' && open?.kind !== 'timer' && lib.settings[viewKey] === 'rows'
+  const setSettings = (p: Partial<Settings>): void => save({ settings: { ...lib.settings, ...p } })
+  const toggleView = (): void => setSettings({ [viewKey]: rows ? 'slides' : 'rows' })
+  /** Клік лише вибирає, якщо ввімкнено перегляд або показ подвійним натисканням. */
+  const clickSelects = lib.settings.previewFirst || lib.settings.safeMode
+
+  const runTarget = (x: KeyTarget): void => {
+    if (x.type === 'theme') setSettings({ songThemeId: x.themeId, bibleThemeId: x.themeId })
+    else if (x.type === 'alert') update({ alert: x.alert as Alert })
+    else if (x.type === 'timer') update({ timer: startTimer({ ...resetTimer(liveRef.current.timer), kind: 'countdown', durationMs: x.minutes * 60_000, onScreen: true }, Date.now()) })
+    else {
+      const o = { ...(x.open as Open) }
+      setOpen(o)
+      if (x.slide) setQueuedKey({ open: o, key: x.slide })
+    }
+  }
+  const [queuedKey, setQueuedKey] = useState<{ open: Open; key: string } | null>(null)
+  useEffect(() => {
+    if (!queuedKey || !deck || open !== queuedKey.open) return
+    setQueuedKey(null)
+    const i = deck.slides.findIndex((x) => x.key === queuedKey.key)
+    if (i >= 0) show(i)
+  }, [queuedKey, deck, open])
+
   const actions: Record<ActionId, () => void> = {
     next: () => step(1),
     prev: () => step(-1),
+    showCursor: () => show(cursorIndex()),
+    up: () => pick(cursorIndex() - 1),
+    down: () => pick(cursorIndex() + (cursor || live.key ? 1 : 0)),
+    rows: () => toggleView(),
+    themes: () => setDialog({ kind: 'themes' }),
+    timer: () => setDialog({ kind: 'timer' }),
+    outputs: () => setDialog({ kind: 'outputs' }),
+    record: () => recorder.toggle(),
     first: () => show(0),
     last: () => deck && show(deck.slides.length - 1),
     clear,
@@ -275,10 +365,12 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
     // Погасити екрани можна навіть тоді, коли відкрито діалог.
     if (dialog && action !== 'blackout') return
     if (field && isTyping(combo)) return
-    if (!action && !(digit && lib.settings.digits)) return
+    const target = action ? undefined : lib.settings.targets.find((x) => x.combo === combo)
+    if (!action && !target && !(digit && lib.settings.digits)) return
     e.preventDefault()
     if (e.repeat) return
     if (action) actions[action]()
+    else if (target) runTarget(target)
     else show(Number(digit![1]) - 1)
   }
   const spaceBusy = useRef(true)
@@ -299,12 +391,14 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
   }, [])
 
   const addToPlan = (): void => {
-    if (!open || open.kind === 'text') return
+    if (!open || open.kind === 'text' || open.kind === 'timer') return
     const id = crypto.randomUUID()
     const item: PlanItem =
       open.kind === 'bible' ? { ...open, id, from: open.from ?? 1, to: open.to ?? open.from ?? chapter.verses.length } : { ...open, id }
     save({ plan: [...lib.plan, item] })
   }
+
+  const recorder = useAudioRecorder(lib.settings, fail)
 
   const saveSong = (song: Song): void => {
     const exists = lib.songs.some((s) => s.id === song.id)
@@ -343,9 +437,49 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
       fail(e)
     }
   }
-  const saveDeck = (d: CustomDeck): void => {
-    save({ decks: lib.decks.some((x) => x.id === d.id) ? lib.decks.map((x) => (x.id === d.id ? d : x)) : [...lib.decks, d] })
+  /** Нові слайди з панелі плану стають після вибраного елемента. */
+  const intoPlan = (item: PlanItem): PlanItem[] => {
+    const at = lib.plan.findIndex((x) => x.id === planId)
+    return at < 0 ? [...lib.plan, item] : [...lib.plan.slice(0, at + 1), item, ...lib.plan.slice(at + 1)]
+  }
+  const addTimer = (minutes: number): void => {
+    const item: PlanItem = { id: crypto.randomUUID(), kind: 'timer', minutes }
+    save({ plan: intoPlan(item) })
+    setOpen(item, item.id)
+    setDialog(null)
+  }
+  const fromPictures = async (media?: MediaItem[]): Promise<void> => {
+    const items = media ?? (await importMedia()).filter((m) => m.kind === 'image')
+    if (!items.length) return
+    if (media) save({ media: [...lib.media, ...items] })
+    const d: CustomDeck = {
+      id: crypto.randomUUID(), title: items[0].name,
+      slides: items.map((m) => ({ id: crypto.randomUUID(), background: { kind: 'color', color: '#000000' }, elements: [{ id: crypto.randomUUID(), type: 'image', x: 0, y: 0, w: 100, h: 100, opacity: 1, mediaId: m.id, fit: 'contain' }] }))
+    }
+    save({ decks: [...lib.decks, d], ...(media ? { media: [...lib.media, ...items] } : {}) })
+    setTab('decks')
     setOpen({ kind: 'deck', deckId: d.id })
+  }
+  const fromPresentation = async (): Promise<void> => {
+    try {
+      const p = await window.svitlo.pickPresentation()
+      if (!p) return
+      if (p.kind === 'images') return await fromPictures(p.media)
+      const slides = p.kind === 'text' ? p.slides : await pdfPages(p.data, p.name)
+      if (!slides.length) return fail(t('song.noText', { p0: p.name }))
+      setDialog({ kind: 'song', song: { id: crypto.randomUUID(), title: p.name, author: '', themeId: null, text: slides.join('\n\n') } })
+    } catch (e) {
+      fail(e)
+    }
+  }
+  const saveDeck = (d: CustomDeck): void => {
+    const inPlan = dialog?.kind === 'deck' && dialog.plan
+    const item: PlanItem = { id: crypto.randomUUID(), kind: 'deck', deckId: d.id }
+    save({
+      decks: lib.decks.some((x) => x.id === d.id) ? lib.decks.map((x) => (x.id === d.id ? d : x)) : [...lib.decks, d],
+      ...(inPlan ? { plan: intoPlan(item) } : {})
+    })
+    setOpen({ kind: 'deck', deckId: d.id }, inPlan ? item.id : (planId ?? undefined))
     setDialog(null)
   }
   const deleteDeck = (d: CustomDeck): void => {
@@ -371,6 +505,7 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
     window.svitlo.deleteMedia(m.file).catch(fail)
   }
 
+  const cursorSlide = deck?.slides[cursorIndex()]
   const isOut = outputs.windowOpen || outputs.displays.some((d) => d.role === 'main')
   const song = open?.kind === 'song' ? lib.songs.find((s) => s.id === open.songId) : undefined
   const props = { lib, save, open, setOpen, fail }
@@ -379,6 +514,7 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
   const visible = translations.filter((x) => !lib.settings.hiddenTranslations.includes(x.id) || x.id === lib.settings.translation || x.id === lib.settings.secondTranslation)
 
   return (
+    <SettingsContext.Provider value={{ settings: lib.settings, set: setSettings }}>
     <LayoutContext.Provider value={lib.settings.layout}>
     <div className="app" style={{ zoom: lib.settings.uiScale, ['--thumb' as string]: `${lib.settings.thumbSize}px` }}>
       <nav className="topbar">
@@ -401,10 +537,10 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
           ))}
         </div>
         <div className="tab-body" role="tabpanel">
-          {tab === 'plan' && <PlanTab {...props} planId={planId} editText={(item) => setDialog({ kind: 'text', item })} />}
-          {tab === 'songs' && <SongsTab {...props} importFrom={(f) => void importFrom(f)} editSong={(s) => setDialog({ kind: 'song', song: s })} />}
+          {tab === 'plan' && <PlanTab {...props} addSlides={() => setDialog({ kind: 'deck', deck: newDeck(), plan: true })} addTimer={() => setDialog({ kind: 'minutes' })} planId={planId} editText={(item) => setDialog({ kind: 'text', item })} />}
+          {tab === 'songs' && <SongsTab {...props} fromPresentation={() => void fromPresentation()} importFrom={(f) => void importFrom(f)} editSong={(s) => setDialog({ kind: 'song', song: s })} />}
           {tab === 'bible' && <BibleTab {...props} goLive={goLive} translations={visible} manage={() => setDialog({ kind: 'translations' })} />}
-          {tab === 'decks' && <DecksTab {...props} edit={(deck) => setDialog({ kind: 'deck', deck: deck ?? newDeck() })} />}
+          {tab === 'decks' && <DecksTab {...props} fromPictures={() => void fromPictures()} edit={(deck) => setDialog({ kind: 'deck', deck: deck ?? newDeck() })} />}
           {tab === 'media' && <MediaTab {...props} />}
         </div>
       </aside>
@@ -425,26 +561,41 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
               )}
               {open?.kind === 'deck' && <button onClick={() => setDialog({ kind: 'deck', deck: lib.decks.find((d) => d.id === open.deckId)! })}><Pencil size={16} />{t('main.edit')}</button>}
               {open?.kind === 'media' && <button onClick={() => void deleteMedia(open.mediaId)}><Trash2 size={16} />{t('main.delete')}</button>}
-              {open?.kind !== 'text' && <button onClick={addToPlan}><Plus size={16} />{t('main.addToPlan')}</button>}
+              {open?.kind !== 'media' && open?.kind !== 'timer' && (
+                <Segmented label={t('main.view')} value={rows ? 'rows' : 'slides'} onChange={(v) => setSettings({ [viewKey]: v })} options={[['slides', t('main.viewSlides')], ['rows', t('main.viewRows')]]} />
+              )}
+              {open && <KeyButton target={cursorSlide && cursor ? { type: 'open', open, slide: cursorSlide.key, label: t('keys.targetLive', { p0: [deck.title, cursorSlide.label].filter(Boolean).join(', ') }) } : { type: 'open', open, label: t('keys.targetOpen', { p0: deck.title }) }} />}
+              {open?.kind !== 'text' && open?.kind !== 'timer' && <button onClick={addToPlan}><Plus size={16} />{t('main.addToPlan')}</button>}
             </header>
-            <div className={`grid ${open?.kind === 'media' ? 'single' : ''}`} ref={grid}>
+            {open?.kind === 'bible' && visible.length > 1 && (
+              <div className="translation-tabs" role="tablist" aria-label={t('dialogs.bibleTranslations')}>
+                {visible.map((x) => (
+                  <button key={x.id} role="tab" aria-selected={x.id === open.translation} onClick={() => { setSettings({ translation: x.id, ...(lib.settings.secondTranslation === x.id ? { secondTranslation: null } : {}) }); setOpen({ ...open, translation: x.id }, planId ?? undefined) }}>{x.short}</button>
+                ))}
+              </div>
+            )}
+            {rows && deck.slides.length > 0 ? (
+              <Rows key={deck.title} slides={deck.slides} live={live.key} cursor={cursorSlide?.key ?? null} inRange={inRange} onPick={(i) => (clickSelects ? pick(i) : show(i))} onShow={show} onExtend={extend} />
+            ) : (
+            <div className={`grid ${open?.kind === 'media' || open?.kind === 'timer' ? 'single' : ''}`} ref={grid}>
               {deck.slides.length === 0 && <Empty title={t('main.noTextHere')}><p>{open?.kind === 'bible' ? t('main.thisTranslationDoesNotHave2') : t('main.addSomeTextAndThe')}</p></Empty>}
               {deck.slides.map((s, i) => (
                 <button
                   key={s.key}
                   data-key={s.key}
-                  className={`slide ${live.key === s.key ? 'live' : ''} ${inRange(s) ? 'in-range' : ''}`}
+                  className={`slide ${live.key === s.key ? 'live' : ''} ${clickSelects && cursorSlide?.key === s.key ? 'cursor' : ''} ${inRange(s) ? 'in-range' : ''}`}
                   aria-label={t('main.show', { p0: s.label || deck.title })}
                   aria-current={live.key === s.key}
                   title={s.verses ? t('main.shiftClickToSelectSeveral') : undefined}
-                  onClick={(e) => (e.shiftKey && s.verses ? extend(s) : !lib.settings.safeMode && show(i))}
-                  onDoubleClick={() => lib.settings.safeMode && show(i)}
+                  onClick={(e) => (e.shiftKey && s.verses ? extend(s) : clickSelects ? pick(i) : show(i))}
+                  onDoubleClick={() => clickSelects && show(i)}
                 >
                   <span className="thumb"><Thumb slide={s.slide} /></span>
                   <span className="slide-label">{s.label || (deck.slides.length > 1 ? i + 1 : '')}{live.key === s.key && <em>{t('main.live')}</em>}</span>
                 </button>
               ))}
             </div>
+            )}
           </>
         ) : (
           !loading && <Empty title={t('main.chooseASongVerseOr')}><p>{t('main.slidesAppearHereClickA')}</p></Empty>
@@ -452,15 +603,27 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
       </main>
 
       <aside className="monitor">
+        {recorder.since && <button className="rec-on" onClick={recorder.toggle}><RecordTime since={recorder.since} /></button>}
+        {clickSelects && (
+          <>
+            <h2>{t('main.preview')}</h2>
+            <div className="thumb big preview" data-preview>{cursorSlide && <Thumb slide={cursorSlide.slide} />}</div>
+          </>
+        )}
+        <div className="controls">
+          <button className="primary" disabled={!cursorSlide} title={t('main.previewHint')} onClick={() => show(cursorIndex())}>{t('main.showLive')}{key('showCursor')}</button>
+          <button disabled={!live.slide} title={t('main.removesTheTextTheBackground')} onClick={clear}>{t('main.hide')}{key('clear')}</button>
+          <button className="small" aria-label={t('main.up')} title={t('main.up')} disabled={!deck} onClick={() => pick(cursorIndex() - 1)}><ChevronUp size={18} /></button>
+          <button className="small" aria-label={t('main.down')} title={t('main.down')} disabled={!deck} onClick={() => pick(cursorIndex() + 1)}><ChevronDown size={18} /></button>
+        </div>
         <div className="monitor-head">
           <h2>{t('main.onScreenNow')}</h2>
           <button className={`status ${isOut ? 'on' : ''}`} onClick={() => setDialog({ kind: 'outputs' })}>{isOut ? t('main.outputOn') : t('main.outputOff')}</button>
         </div>
-        <div className={`thumb big ${live.slide && !live.black && !live.blackout ? 'live' : ''}`}><LiveView live={live} sound={false} /></div>
+        <div className={`thumb big on-air ${live.slide && !live.black && !live.blackout ? 'live' : ''}`}><LiveView live={live} sound={false} /></div>
         <div className="controls">
-          <button aria-pressed={live.black} className="black-btn" onClick={black}>{t('main.black')}{key('black')}</button>
-          <button disabled={!live.slide} title={t('main.removesTheTextTheBackground')} onClick={clear}>{t('main.clear')}{key('clear')}</button>
-          <button aria-pressed={live.blackout} className="blackout" title={t('main.turnsEveryScreenBlackIncluding')} onClick={blackout}>{t('main.blackOutAllScreens')}{key('blackout')}</button>
+          <button aria-pressed={live.black} className="small" onClick={black}>{t('main.black')}{key('black')}</button>
+          <button aria-pressed={live.blackout} className="small" title={t('main.turnsEveryScreenBlackIncluding')} onClick={blackout}>{t('main.blackOutAllScreens')}</button>
         </div>
         {live.alert && (
           <div className="active-alert">
@@ -468,14 +631,14 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
             <button className="icon" aria-label={t('main.removeTheMessage')} onClick={() => update({ alert: null })}><X size={16} /></button>
           </div>
         )}
-        <ListeningPanel state={listening} singing={singing} mainTranslation={translations.find((x) => x.id === lib.settings.translation)?.short ?? ''} settings={lib.settings} openSettings={() => setDialog({ kind: 'settings', section: 'speech' })} onShow={showDetection} onOpen={(d) => { setTab('bible'); setOpen(toOpen(d)) }} />
-        <h2>{t('main.next')}</h2>
-        <div className="thumb big next">{live.next && <Thumb slide={live.next} />}</div>
+        <ListeningPanel library={lib.songs} onShowSong={(id, line) => { setTab('songs'); goLive({ kind: 'song', songId: id }, line.split('\n')[0]) }} state={listening} singing={singing} mainTranslation={translations.find((x) => x.id === lib.settings.translation)?.short ?? ''} settings={lib.settings} openSettings={() => setDialog({ kind: 'settings', section: 'speech' })} onShow={showDetection} onOpen={(d) => { setTab('bible'); setOpen(toOpen(d)) }} />
+        {!clickSelects && <><h2>{t('main.next')}</h2><div className="thumb big next">{live.next && <Thumb slide={live.next} />}</div></>}
       </aside>
 
       {dialog?.kind === 'song' && <SongDialog song={dialog.song} lib={lib} onSave={saveSong} onDelete={deleteSong} onClose={close} />}
+      {dialog?.kind === 'minutes' && <MinutesDialog onSave={addTimer} onClose={close} />}
       {dialog?.kind === 'text' && <TextDialog item={dialog.item} onSave={saveText} onClose={close} />}
-      {dialog?.kind === 'themes' && <ThemesDialog lib={lib} save={save} onClose={close} />}
+      {dialog?.kind === 'themes' && <ThemesDialog lib={lib} save={save} importMedia={importMedia} onClose={close} />}
       {dialog?.kind === 'timer' && <TimerDialog timer={live.timer} updateLive={update} onClose={close} />}
       {dialog?.kind === 'alert' && <AlertDialog live={live} updateLive={update} saved={lib.settings.savedAlerts} onSaved={(savedAlerts) => save({ settings: { ...lib.settings, savedAlerts } })} onClose={close} />}
       {dialog?.kind === 'outputs' && <OutputsDialog outputs={outputs} onClose={close} />}
@@ -485,6 +648,8 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
           section={dialog.section} setSection={(section) => setDialog({ kind: 'settings', section })}
           importFolder={() => void importFrom('folder')}
           openOutputs={() => setDialog({ kind: 'outputs' })}
+          recorder={recorder}
+          openWizard={() => setDialog({ kind: 'wizard' })}
           openTranslations={() => setDialog({ kind: 'translations' })}
           onRestored={(l) => { setLib(l); setLang(l.settings.lang); setOpenState(null); void reload().catch(fail); close() }}
         />
@@ -492,11 +657,13 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
       {dialog?.kind === 'search' && <QuickSearch songs={lib.songs} translation={lib.settings.translation} onClose={close} fail={fail} onPick={(o, live, line) => { setTab(o.kind === 'bible' ? 'bible' : 'songs'); if (live) goLive(o, line); else setOpen(o); close() }} />}
       {dialog?.kind === 'deck' && <SlideEditor deck={dialog.deck} media={lib.media} onSave={saveDeck} onDelete={lib.decks.some((d) => d.id === dialog.deck.id) ? deleteDeck : null} onImport={importMedia} onClose={close} />}
       {dialog?.kind === 'import' && <ImportDialog scan={dialog.scan} commit={commitImport} onClose={close} />}
+      {dialog?.kind === 'wizard' && <WizardDialog translations={translations} pick={(source) => void importFrom(source)} onClose={close} />}
       {dialog?.kind === 'translations' && <TranslationsDialog translations={translations} add={() => void importFrom('bible')} remove={(t) => void removeTranslation(t)} onClose={close} />}
       {notice && !error && <div className="toast info" role="status"><span>{notice}</span><button className="icon" aria-label={t('main.close')} onClick={() => setNotice('')}><X size={16} /></button></div>}
       {error && <div className="toast" role="alert"><span>{error}</span><button className="icon" aria-label={t('main.close')} onClick={() => setError('')}><X size={16} /></button></div>}
     </div>
     </LayoutContext.Provider>
+    </SettingsContext.Provider>
   )
 }
 

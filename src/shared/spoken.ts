@@ -9,6 +9,8 @@ export interface Heard {
   to: number | null
   /** 0..1 */
   confidence: number
+  /** Названо лише книгу: відкриваємо її на початку */
+  bookOnly?: boolean
 }
 
 const CHAPTERS = [
@@ -225,6 +227,17 @@ for (const [book, stem] of NUMBERED) {
   addBook(`#([1-3])(?: ${FILL}){0,6} ${stem}`, (m) => book + Number(m[1]) - 1, 1, false)
 }
 for (const [book, stem, vague] of NAMES) addBook(stem, () => book, 0, !!vague)
+// «Відкриймо Євангеліє від Івана», «книга Буття»: книгу названо, розділ ще ні. Без такого слова ім'я могло б означати людину.
+const OPENERS = '(?:книг\\p{L}*|послання|посланні|євангелі\\p{L}*|відкри\\p{L}*|пророка?|читаємо|прочитаємо)'
+for (const [list, numbered] of [[NAMES, false], [NUMBERED, true]] as const) {
+  for (const [book, stem] of list) {
+    RULES.push({
+      gate: new RegExp(` ${stem}`, 'u'),
+      re: new RegExp(`${numbered ? `${B}#([1-3])(?: ${FILL}){1,6}` : `${B}${OPENERS}(?: ${FILL}){0,4}`} ${stem}(?! (?:#|${CH} #|${VS} #))${E}`, flags),
+      build: (m) => ({ book: numbered ? book + Number(m[1]) - 1 : book, chapter: 1, from: null, to: null, confidence: 0.6, bookOnly: true })
+    })
+  }
+}
 // Англійські назви латиницею: сервіс інколи так записує цитату англійською.
 for (let i = 0; i < 66; i++) {
   const m = /^(?:(\d) )?(.+)$/.exec(normalize(bookName(i, 'en')))!
@@ -296,7 +309,7 @@ export class ReferenceListener {
     let last = this.last
     // Довші правила стоять раніше: перекриті ними збіги відкидаємо.
     const taken: [number, number][] = []
-    if (!text.includes('#') && !/наступн|попередн/.test(text)) return []
+    if (!text.includes('#') && !/наступн|попередн|книг|послан|євангел|відкри|пророк|читаємо/.test(text)) return []
     const padded = ` ${text}`
     const matches = RULES.filter((r) => !r.gate || r.gate.test(padded)).flatMap((r, rule) => [...text.matchAll(r.re)].map((m) => ({ m: m as RegExpExecArray, r, rule })))
       .map((x) => ({ ...x, start: x.m.index, end: x.m.index + x.m[0].length }))
@@ -338,8 +351,9 @@ export type VoiceCommand = 'next' | 'prev' | 'black' | 'clear' | 'clearAll'
 /** Лише окрема коротка фраза: «наступний слайд» посеред речення проповіді не є командою. */
 export function voiceCommand(phrase: string): VoiceCommand | null {
   const p = normalize(phrase)
-  if (/^(наступн(ий|а) (слайд|куплет|вірш)|next (slide|verse))$/.test(p)) return 'next'
-  if (/^(попередн(ій|я) (слайд|куплет|вірш)|previous (slide|verse))$/.test(p)) return 'prev'
+  // Слово «слайд» у проповіді не звучить: цю команду чуємо й посеред фрази.
+  if (/^(наступн(ий|а) (куплет|вірш)|next (slide|verse))$|(^| )наступн(ий|ого) слайд( |$)/.test(p)) return 'next'
+  if (/^(попередн(ій|я) (куплет|вірш)|previous (slide|verse))$|(^| )попередн(ій|ього) слайд( |$)/.test(p)) return 'prev'
   if (/^(чорний екран|show blank)$/.test(p)) return 'black'
   if (/^(прибери|прибрати|очисти) (текст|екран)$/.test(p)) return 'clear'
   if (/^(прибери|прибрати|очисти) все|^kill live$/.test(p)) return 'clearAll'
