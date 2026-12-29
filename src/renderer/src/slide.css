@@ -164,3 +164,4 @@
 .stage-block.message { z-index: 1; }
 .stage-block .words { text-wrap: wrap; }
 .confidence > .black { z-index: 2; }
+.num { line-height: 1; }

@@ -1,4 +1,5 @@
 import type { KeyMap } from './keys'
+import type { NumberSpan } from './paging'
 import type { StageOptions } from './stage'
 
 export interface Song {
@@ -235,6 +236,11 @@ export interface Settings {
   verseNumbers: boolean
   /** Номер і тоді, коли на слайді один вірш */
   verseNumberSingle: boolean
+  /** Розмір номера, % від розміру тексту */
+  numberSize: number
+  /** Порожньо: як у тексту вірша */
+  numberFont: string
+  numberColor: string
   /** Назва й автор на першому слайді пісні */
   songCredits: boolean
   /** Три зірочки після останнього рядка пісні */
@@ -292,7 +298,10 @@ export type Slide =
       text: string
       footer: string
       theme: ResolvedTheme
-      second?: { text: string; footer: string; layout: 'rows' | 'columns' }
+      second?: { text: string; footer: string; layout: 'rows' | 'columns'; numbers?: NumberSpan[] }
+      /** Номери віршів у тексті та їхній вигляд. size: частка від розміру тексту; font і color порожні: як у тексті */
+      numbers?: NumberSpan[]
+      number?: { size: number; font: string; color: string }
       /** Вигляд підпису. Без нього: дрібно під текстом */
       ref?: { place: 'top' | 'bottom'; size: number; color: string }
     }

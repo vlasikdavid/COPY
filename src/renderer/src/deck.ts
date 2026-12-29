@@ -117,9 +117,11 @@ function bibleSlides(lib: Library, open: BibleOpen, chapter: Chapter, main: Tran
         text: p.text,
         footer: place(slideRef(settings.refFormat, book, open.chapter, p.from, p.to, main?.lang), main?.short),
         ref: { place: settings.refPlace, size: settings.refSize, color: settings.refColor },
+        numbers: p.numbers,
+        number: { size: settings.numberSize, font: settings.numberFont, color: settings.numberColor },
         theme,
         ...(p.second && second
-          ? { second: { text: p.second, footer: place(slideRef(settings.refFormat, book, second.chapter, second.verse, secondTo ?? second.verse, other?.lang), other?.short), layout: settings.secondLayout } }
+          ? { second: { text: p.second, footer: place(slideRef(settings.refFormat, book, second.chapter, second.verse, secondTo ?? second.verse, other?.lang), other?.short), layout: settings.secondLayout, numbers: p.secondNumbers } }
           : {})
       }
     }

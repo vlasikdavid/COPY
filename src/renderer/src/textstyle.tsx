@@ -20,12 +20,14 @@ function useFonts(): string[] {
   return fonts
 }
 
-export function FontSelect({ value, onChange }: { value: string; onChange: (font: string) => void }) {
+/** inherit: перший пункт списку з порожнім значенням, «як у тексту» */
+export function FontSelect({ value, onChange, inherit, label = t('dialogs.font') }: { value: string; onChange: (font: string) => void; inherit?: string; label?: string }) {
   const fonts = useFonts()
-  const custom = !['sans', 'serif'].includes(value)
+  const custom = !['', 'sans', 'serif'].includes(value)
   return (
-    <Field label={t('dialogs.font')}>
-      <select aria-label={t('dialogs.font')} value={value} onChange={(e) => onChange(e.target.value)}>
+    <Field label={label}>
+      <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
+        {inherit && <option value="">{inherit}</option>}
         <option value="sans">{t('style.golos')}</option>
         <option value="serif">{t('style.literata')}</option>
         {custom && !fonts.includes(value) && <option value={value}>{value}</option>}

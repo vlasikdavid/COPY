@@ -13,7 +13,7 @@ import { langName } from './dialogs'
 import { captureAudio, isAutoGain } from './listening'
 import { LiveView, Thumb } from './slides'
 import { StageEditor } from './stage'
-import { ThemeStyle } from './textstyle'
+import { FontSelect, ThemeStyle } from './textstyle'
 import { Check, Field, Modal, Segmented } from './ui'
 
 /** Вкладка «Екрани»: пісні на екрані, Біблія на екрані, екран ведучих, спільне */
@@ -185,7 +185,7 @@ function BibleLook({ lib, save, set, addImages, translations }: { lib: Library; 
   return (
     <>
       <Look lib={lib} slide={{
-        type: 'text', text: `${numbers === 'always' ? '16 ' : ''}${t('ref.sample')}`, theme: themeFor(lib, null, s.bibleThemeId), ref: { place: s.refPlace, size: s.refSize, color: s.refColor },
+        type: 'text', text: `${numbers === 'always' ? '16 ' : ''}${t('ref.sample')}`, theme: themeFor(lib, null, s.bibleThemeId), numbers: numbers === 'always' ? [[0, 2]] : [], number: { size: s.numberSize, font: s.numberFont, color: s.numberColor }, ref: { place: s.refPlace, size: s.refSize, color: s.refColor },
         footer: [s.showReference && slideRef(s.refFormat, 42, 3, 16, 16), s.showTranslation && current?.short].filter(Boolean).join(' · ')
       }} />
       <h3>{t('look.numbers')}</h3>
@@ -193,6 +193,16 @@ function BibleLook({ lib, save, set, addImages, translations }: { lib: Library; 
         label={t('look.numbers')} value={numbers} onChange={(v) => set({ verseNumbers: v !== 'off', verseNumberSingle: v === 'always' })}
         options={[['always', t('look.numbersAlways')], ['many', t('look.numbersMany')], ['off', t('look.numbersOff')]]}
       />
+      {numbers !== 'off' && (
+        <>
+          <Field label={t('num.size', { p0: s.numberSize })}><input type="range" min={30} max={200} step={5} value={s.numberSize} onChange={(e) => set({ numberSize: Number(e.target.value) })} /></Field>
+          <div className="columns">
+            <FontSelect label={t('num.font')} inherit={t('num.asText')} value={s.numberFont} onChange={(numberFont) => set({ numberFont })} />
+            <Check label={t('num.color')} checked={!!s.numberColor} onChange={(on) => set({ numberColor: on ? '#f2b84b' : '' })} />
+            {s.numberColor && <input type="color" aria-label={t('num.color')} value={s.numberColor} onChange={(e) => set({ numberColor: e.target.value })} />}
+          </div>
+        </>
+      )}
       <h3>{t('look.reference')}</h3>
       <Check label={t('set.reference')} checked={s.showReference} onChange={(showReference) => set({ showReference })} />
       <Check label={t('set.translationName')} checked={s.showTranslation} onChange={(showTranslation) => set({ showTranslation })} />

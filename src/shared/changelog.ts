@@ -12,6 +12,13 @@ export interface Release {
  */
 export const CHANGELOG: Release[] = [
   {
+    version: '0.7.6',
+    changes: {
+      uk: ['Номер вірша може мати свій розмір, шрифт і колір: Налаштування → Екрани → «Біблія на екрані».'],
+      en: ['The verse number can have its own size, font and colour: Settings → Screens → “Bible on screen”.']
+    }
+  },
+  {
     version: '0.7.5',
     changes: {
       uk: ['Після оновлення програма показує, що в ній змінилося. Побачити це знову: Налаштування → Загальне → «Що нового».'],

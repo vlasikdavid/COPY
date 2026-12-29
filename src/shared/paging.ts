@@ -37,12 +37,19 @@ export interface VersePart {
   secondVerse?: number
 }
 
+/** Де в тексті стоїть номер вірша: початок і кінець */
+export type NumberSpan = [start: number, end: number]
+
 export interface VersePage {
   from: number
   to: number
   text: string
   second: string
+  numbers: NumberSpan[]
+  secondNumbers: NumberSpan[]
 }
+
+const span = (start: number, n: number): NumberSpan => [start, start + String(n).length]
 
 /** Вірші → сторінки. together: сусідні вірші складаються разом, доки вміщаються. */
 export function versePages(verses: VersePart[], maxChars: number, together: boolean, numbers = true, single = false): VersePage[] {
@@ -54,16 +61,26 @@ export function versePages(verses: VersePart[], maxChars: number, together: bool
     const last = pages[pages.length - 1]
     if (together && last && n === 1 && joined && joined + total <= maxChars) {
       last.to = v.verse
+      if (numbers) last.numbers.push(span(last.text.length + 1, v.verse))
       last.text += numbers ? ` ${v.verse} ${v.text}` : ` ${v.text}`
-      if (v.second) last.second += numbers ? ` ${v.secondVerse ?? v.verse} ${v.second}` : ` ${v.second}`
+      if (v.second) {
+        const n = v.secondVerse ?? v.verse
+        if (numbers) last.secondNumbers.push(span(last.second.length + 1, n))
+        last.second += numbers ? ` ${n} ${v.second}` : ` ${v.second}`
+      }
       joined += total
       continue
     }
     const a = splitInto(v.text, n)
     const b = v.second ? splitInto(v.second, a.length) : []
     a.forEach((text, i) => {
-      const mark = (n: number): string => ((together || single) && numbers && i === 0 ? `${n} ` : '')
-      pages.push({ from: v.verse, to: v.verse, text: mark(v.verse) + text, second: b[i] ? mark(v.secondVerse ?? v.verse) + b[i] : '' })
+      const marked = (together || single) && numbers && i === 0
+      const mark = (n: number): string => (marked ? `${n} ` : '')
+      const other = v.secondVerse ?? v.verse
+      pages.push({
+        from: v.verse, to: v.verse, text: mark(v.verse) + text, second: b[i] ? mark(other) + b[i] : '',
+        numbers: marked ? [span(0, v.verse)] : [], secondNumbers: marked && b[i] ? [span(0, other)] : []
+      })
     })
     // Якщо другий переклад не поділився на стільки ж частин, залишок іде на останню.
     if (b.length > a.length) pages[pages.length - 1].second += ` ${b.slice(a.length).join(' ')}`

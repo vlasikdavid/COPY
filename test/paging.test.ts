@@ -21,6 +21,10 @@ it('складає вірші разом, доки вміщаються', () => 
   expect(versePages(v, 100, false)[0].text).not.toMatch(/^1 /)
   expect(versePages(v, 100, false, true, true).map((p) => p.text.slice(0, 2))).toEqual(['1 ', '2 ', '3 '])
   expect(versePages(v, 100, false, false, true)[0].text).not.toMatch(/^1 /)
+  // Місця номерів указують саме на номери, а не на числа в тексті
+  const both = versePages([{ verse: 9, text: '7 днів', second: 'seven', secondVerse: 8 }, { verse: 10, text: 'ще 3', second: 'three', secondVerse: 9 }], 300, true)[0]
+  expect(both.numbers.map(([a, b]) => both.text.slice(a, b))).toEqual(['9', '10'])
+  expect(both.secondNumbers.map(([a, b]) => both.second.slice(a, b))).toEqual(['8', '9'])
   // У другого перекладу своя нумерація
   expect(versePages([{ verse: 2, text: 'раз', second: 'one', secondVerse: 1 }], 100, false, true, true)[0]).toMatchObject({ text: '2 раз', second: '1 one' })
   const long = versePages([{ verse: 5, text: 'слово '.repeat(50).trim(), second: 'word '.repeat(50).trim() }], 300, false)

@@ -1,6 +1,7 @@
-import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
+import { createContext, Fragment, memo, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { formatTimer, timerValue } from '../../shared/timer'
 import { defaultSettings } from '../../shared/defaults'
+import type { NumberSpan } from '../../shared/paging'
 import type { Alert, Backdrop, LiveState, ResolvedBackground, ResolvedElement, Slide, SlideLayout, Timer } from '../../shared/types'
 
 export const mediaUrl = (file: string): string => `svitlo-media://media/${encodeURIComponent(file)}`
@@ -88,27 +89,39 @@ const fontFamily = (font: string): string => FONTS[font] ?? `"${font.replace(/["
 
 type TextSlide = Extract<Slide, { type: 'text' }>
 
-export function TextView({ text, footer, theme, second, look }: Omit<TextSlide, 'type' | 'ref'> & { look?: TextSlide['ref'] }) {
+export function TextView({ text, footer, theme, second, look, numbers, number }: Omit<TextSlide, 'type' | 'ref'> & { look?: TextSlide['ref'] }) {
   const box = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLDivElement>(null)
   const fill = theme.fill ?? true
   const layout = useContext(LayoutContext)
-  useFit(box, content, fill ? null : theme.size, layout.maxSize, text.includes('\n'), [text, footer, theme, fill, second?.text, second?.footer, second?.layout, look?.place, look?.size, layout.margin, layout.maxSize, layout.lineHeight])
+  useFit(box, content, fill ? null : theme.size, layout.maxSize, text.includes('\n'), [text, footer, theme, fill, second?.text, second?.footer, second?.layout, look?.place, look?.size, number?.size, number?.font, layout.margin, layout.maxSize, layout.lineHeight])
   const caption = (f: string): ReactNode => (
     <div className={`footer ${look?.place === 'top' ? 'above' : ''}`} style={look && { fontSize: `${second ? look.size * 0.8 : look.size}cqh`, color: look.color || undefined, opacity: look.color ? 1 : undefined }}>{f}</div>
   )
-  const block = (t: string, f: string, extra = ''): ReactNode => (
+  /** Номер вірша може мати свій розмір, шрифт і колір */
+  const withNumbers = (t: string, spans?: NumberSpan[]): ReactNode => {
+    if (!spans?.length || !number) return t
+    const style = { fontSize: `${number.size / 100}em`, fontFamily: number.font ? fontFamily(number.font) : undefined, color: number.color || undefined }
+    return spans.map(([from, to], i) => (
+      <Fragment key={from}>
+        {i === 0 && t.slice(0, from)}
+        <span className="num" style={style}>{t.slice(from, to)}</span>
+        {t.slice(to, spans[i + 1]?.[0])}
+      </Fragment>
+    ))
+  }
+  const block = (t: string, f: string, extra = '', spans?: NumberSpan[]): ReactNode => (
     <div className={`block ${extra}`}>
       {f && look?.place === 'top' && caption(f)}
-      <div dir="auto" className="words" style={{ fontWeight: theme.weight ?? (theme.bold ? 700 : 450), textTransform: theme.uppercase ? 'uppercase' : 'none' }}>{t}</div>
+      <div dir="auto" className="words" style={{ fontWeight: theme.weight ?? (theme.bold ? 700 : 450), textTransform: theme.uppercase ? 'uppercase' : 'none' }}>{withNumbers(t, spans)}</div>
       {f && look?.place !== 'top' && caption(f)}
     </div>
   )
   return (
     <div ref={box} className={`slide-text ${fill ? 'fill' : ''} ${theme.position}`} style={{ color: theme.textColor, fontFamily: fontFamily(theme.font), textShadow: theme.shadow ? `0 0.03em ${0.04 + theme.shadow * 0.22}em ${theme.shadowColor ?? '#000000'}, 0 0 ${theme.shadow * 0.08}em ${theme.shadowColor ?? '#000000'}` : undefined, textAlign: theme.align, inset: `${layout.margin * 1.15}cqh ${layout.margin}cqw`, ['--line' as string]: layout.lineHeight }}>
       <div ref={content} className={`content ${second ? second.layout : ''}`}>
-        {block(text, footer)}
-        {second && block(second.text, second.footer, 'second')}
+        {block(text, footer, '', numbers)}
+        {second && block(second.text, second.footer, 'second', second.numbers)}
       </div>
     </div>
   )
@@ -139,7 +152,7 @@ export function ElementView({ el, still, sound }: { el: ResolvedElement; still: 
 }
 
 function SlideBody({ slide, sound, still = false }: { slide: Slide; sound: boolean; still?: boolean }) {
-  if (slide.type === 'text') return <TextView text={slide.text} footer={slide.footer} theme={slide.theme} second={slide.second} look={slide.ref} />
+  if (slide.type === 'text') return <TextView text={slide.text} footer={slide.footer} theme={slide.theme} second={slide.second} look={slide.ref} numbers={slide.numbers} number={slide.number} />
   if (slide.type === 'canvas') return <>{slide.elements.map((el) => <ElementView key={el.id} el={el} still={still} sound={sound} />)}</>
   return (
     <div className="bg full">
