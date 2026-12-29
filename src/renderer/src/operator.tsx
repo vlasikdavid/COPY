@@ -8,6 +8,7 @@ import { ACTIONS, actionFor, comboOf, isTyping, type ActionId } from '../../shar
 import { defaultTimer, formatTimer, pauseTimer, startTimer } from '../../shared/timer'
 import { isPart } from '../../shared/songtext'
 import { indexSongs } from '../../shared/search'
+import { whatsNew } from '../../shared/changelog'
 import { normalize } from '../../shared/text'
 import { buildDeck, buildPlan, chapterKey, idleBackdrop, planTitle, themeFor, type Chapter, type DeckSlide, type Open } from './deck'
 import { newDeck, SlideEditor } from './editor'
@@ -16,7 +17,7 @@ import { SettingsDialog, shortcut, type Section } from './settings'
 import { QuickSearch } from './quick-search'
 import type { Detection } from '../../shared/detections'
 import { captureRecording, ListeningPanel, useListening, type Capture } from './listening'
-import { AlertDialog, IdleDialog, ImportDialog, OutputsDialog, PlanTimerDialog, SongDialog, TextDialog, ThemesDialog, TimerDialog, TranslationsDialog, WelcomeDialog } from './dialogs'
+import { AlertDialog, IdleDialog, ImportDialog, OutputsDialog, PlanTimerDialog, SongDialog, TextDialog, ThemesDialog, TimerDialog, TranslationsDialog, WelcomeDialog, WhatsNewDialog } from './dialogs'
 import { BibleTab, DecksTab, MediaTab, PlanTab, SongsTab, type Tab } from './library'
 import { backgroundOf, LayoutContext, LiveView, Thumb, TimerText, useNow } from './slides'
 import { CrashGuard, Empty, Segmented } from './ui'
@@ -29,6 +30,7 @@ type DialogState =
   | { kind: 'deck'; deck: CustomDeck; toPlan?: boolean }
   | { kind: 'import'; scan: ImportScan; welcome?: boolean }
   | { kind: 'welcome' }
+  | { kind: 'news'; version: string; seen: string }
   | { kind: 'planTimer'; item: Extract<PlanItem, { kind: 'timer' }> | null }
   | { kind: 'translations' }
   | { kind: 'song'; song: Song | null; start?: Pick<Song, 'title' | 'text'> }
@@ -135,8 +137,10 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
   useEffect(() => {
     const offLive = window.svitlo.onLive(accept)
     const offOutputs = window.svitlo.onOutputs(setOutputs)
-    reload().then((list) => {
+    Promise.all([reload(), window.svitlo.updateInfo()]).then(([list, { current }]) => {
+      const seen = initial.settings.seenVersion
       if (!initial.settings.welcomed && !list.some((x) => x.custom)) setDialog((d) => d ?? { kind: 'welcome' })
+      else if (seen !== current && whatsNew(seen, current).length) setDialog((d) => d ?? { kind: 'news', version: current, seen })
     }).catch(fail)
     window.svitlo.notices().then((n) => n.length && setNotice(n.join(' ')), fail)
     return () => {
@@ -514,8 +518,9 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
     else show(Number(digit![1]) - 1)
   }
   const [release, setUpdate] = useState<UpdateState>({ status: 'idle' })
+  const [version, setVersion] = useState('')
   useEffect(() => {
-    void window.svitlo.updateInfo().then((i) => setUpdate(i.state))
+    void window.svitlo.updateInfo().then((i) => { setUpdate(i.state); setVersion(i.current) })
     return window.svitlo.onUpdate(setUpdate)
   }, [])
   const onEscape = useRef(clear)
@@ -803,7 +808,8 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
       {dialog?.kind === 'song' && <SongDialog song={dialog.song} start={dialog.start} lib={lib} onSave={saveSong} onDelete={deleteSong} onClose={close} />}
       {dialog?.kind === 'text' && <TextDialog item={dialog.item} onSave={savePlanItem} onClose={close} />}
       {dialog?.kind === 'planTimer' && <PlanTimerDialog item={dialog.item} onSave={savePlanItem} onClose={close} />}
-      {dialog?.kind === 'welcome' && <WelcomeDialog translations={translations} choose={() => void importFrom('folder', true)} onClose={() => { save({ settings: { ...lib.settings, welcomed: true } }); close() }} />}
+      {dialog?.kind === 'welcome' && <WelcomeDialog translations={translations} choose={() => void importFrom('folder', true)} onClose={() => { save({ settings: { ...lib.settings, welcomed: true, seenVersion: version } }); close() }} />}
+      {dialog?.kind === 'news' && <WhatsNewDialog version={dialog.version} seen={dialog.seen} onClose={() => { save({ settings: { ...lib.settings, seenVersion: dialog.version } }); close() }} />}
       {dialog?.kind === 'themes' && <ThemesDialog lib={lib} save={save} addImages={importMedia} onClose={close} />}
       {dialog?.kind === 'idle' && <IdleDialog lib={lib} save={save} addImages={importMedia} onClose={close} />}
       {dialog?.kind === 'timer' && <TimerDialog timer={live.timer} updateLive={update} onClose={close} />}
@@ -815,6 +821,7 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
           section={dialog.section} setSection={(section) => setDialog({ kind: 'settings', section })}
           importFolder={() => void importFrom('folder')} addImages={importMedia}
           openOutputs={() => setDialog({ kind: 'outputs' })}
+          openNews={() => setDialog({ kind: 'news', version, seen: version })}
           openTranslations={() => setDialog({ kind: 'translations' })}
           onRestored={(l) => { setLib(l); setLang(l.settings.lang); setOpenState(null); void reload().catch(fail); close() }}
         />

@@ -389,3 +389,10 @@ progress { width: 240px; accent-color: var(--accent); vertical-align: middle; }
 .songs.compact li { height: 36px; }
 .songs.compact .row { padding: 6px 10px; }
 .topbar .new-version { color: var(--accent); }
+.news { display: grid; gap: 16px; max-width: 62ch; }
+.news section { display: grid; gap: 8px; }
+.news h3 { font-size: 15px; color: var(--accent); }
+.news ul { display: grid; gap: 8px; padding-left: 20px; list-style: disc; font-size: 15px; }
+.news details { display: grid; gap: 14px; }
+.news summary { cursor: pointer; min-height: 32px; color: var(--muted); }
+.news details section { margin-bottom: 14px; }

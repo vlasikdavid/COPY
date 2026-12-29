@@ -213,6 +213,8 @@ export interface Settings {
   view: 'slides' | 'lines'
   /** Майстер першого запуску вже показано */
   welcomed: boolean
+  /** Версія, зміни якої оператор уже бачив */
+  seenVersion: string
   /** Масштаб пульта */
   uiScale: number
   /** Ширина мініатюри слайда в пікселях */

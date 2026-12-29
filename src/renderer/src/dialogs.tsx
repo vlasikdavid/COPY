@@ -1,7 +1,8 @@
 import { getLang, t } from '../../shared/i18n'
 import { Camera, Copy, FolderInput, ImagePlus, Monitor, Plus, SplitSquareVertical, Trash2 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { EXPECTED } from '../../shared/catalog'
+import { whatsNew, type Release } from '../../shared/changelog'
 import { looksLikeSong, structureSong } from '../../shared/songtext'
 import { parseSong } from '../../shared/text'
 import { pauseTimer, resetTimer, startTimer } from '../../shared/timer'
@@ -515,6 +516,28 @@ export function WelcomeDialog({ translations, choose, onClose }: { translations:
     >
       <p>{t('welcome.text')}</p>
       <TranslationStatus translations={translations} />
+    </Modal>
+  )
+}
+
+/** Зміни після оновлення. seen: з якої версії оновилися; без нього (з налаштувань) найновіша вгорі, решта згорнута. */
+export function WhatsNewDialog({ version, seen, onClose }: { version: string; seen: string; onClose: () => void }) {
+  const known = whatsNew('0', version)
+  const fresh = whatsNew(seen, version)
+  const top = fresh.length ? fresh : known.slice(0, 1)
+  const older = known.filter((r) => !top.includes(r))
+  const list = (releases: Release[]): ReactNode => releases.map((r) => (
+    <section key={r.version}>
+      <h3>{t('news.version', { p0: r.version })}</h3>
+      <ul>{r.changes[getLang()].map((x) => <li key={x}>{x}</li>)}</ul>
+    </section>
+  ))
+  return (
+    <Modal title={t('news.title')} onClose={onClose} footer={<button className="primary end" onClick={onClose}>{t('news.ok')}</button>}>
+      <div className="news">
+        {list(top)}
+        {older.length > 0 && <details><summary>{t('news.older')}</summary>{list(older)}</details>}
+      </div>
     </Modal>
   )
 }

@@ -40,7 +40,7 @@ const sections = (): [Section, string, typeof Mic][] => [
   ['data', t('set.data'), Database]
 ]
 
-export function SettingsDialog({ lib, live, save, section, setSection, translations, importFolder, addImages, openOutputs, openTranslations, onRestored, fail, onClose }: {
+export function SettingsDialog({ lib, live, save, section, setSection, translations, importFolder, addImages, openOutputs, openNews, openTranslations, onRestored, fail, onClose }: {
   lib: Library
   live: LiveState
   save: (patch: Partial<Library>) => void
@@ -50,6 +50,7 @@ export function SettingsDialog({ lib, live, save, section, setSection, translati
   importFolder: () => void
   addImages: () => Promise<MediaItem[]>
   openOutputs: () => void
+  openNews: () => void
   openTranslations: () => void
   onRestored: (l: Library) => void
   fail: (e: unknown) => void
@@ -66,7 +67,7 @@ export function SettingsDialog({ lib, live, save, section, setSection, translati
           ))}
         </nav>
         <div className="settings-body">
-          {section === 'general' && <General s={s} set={set} fail={fail} />}
+          {section === 'general' && <General s={s} set={set} fail={fail} openNews={openNews} />}
           {SCREENS.includes(section) && <Screens lib={lib} save={save} set={set} live={live} show={section as ScreenSection} setShow={setSection} openOutputs={openOutputs} addImages={addImages} translations={translations} />}
           {section === 'bible' && <Bible s={s} set={set} translations={translations} manage={openTranslations} look={() => setSection('screenBible')} />}
           {section === 'songs' && <Songs lib={lib} save={save} look={() => setSection('screens')} />}
@@ -80,7 +81,7 @@ export function SettingsDialog({ lib, live, save, section, setSection, translati
   )
 }
 
-function UpdateSection({ s, set, fail }: { s: Settings; set: Set; fail: (e: unknown) => void }) {
+function UpdateSection({ s, set, fail, openNews }: { s: Settings; set: Set; fail: (e: unknown) => void; openNews: () => void }) {
   const [info, setInfo] = useState<Awaited<ReturnType<typeof window.svitlo.updateInfo>> | null>(null)
   useEffect(() => {
     void window.svitlo.updateInfo().then(setInfo)
@@ -103,6 +104,7 @@ function UpdateSection({ s, set, fail }: { s: Settings; set: Set; fail: (e: unkn
           : <button className="primary" onClick={() => void window.svitlo.openUpdatePage().catch(fail)}><Download size={16} />{t('update.page')}</button>)}
         {status === 'ready' && <button className="primary" onClick={() => void window.svitlo.installUpdate().catch(fail)}>{t('update.install')}</button>}
         {['idle', 'none', 'error', 'checking'].includes(status) && <button disabled={status === 'checking'} onClick={() => void window.svitlo.checkUpdate().catch(fail)}>{t(status === 'checking' ? 'update.checking' : 'update.check')}</button>}
+        <button onClick={openNews}>{t('news.title')}</button>
       </div>
       {status === 'available' && !info.automatic && <p className="hint">{t('update.macHint')}</p>}
       <Check label={t('update.auto')} checked={s.checkUpdates} onChange={(checkUpdates) => set({ checkUpdates })} />
@@ -110,7 +112,7 @@ function UpdateSection({ s, set, fail }: { s: Settings; set: Set; fail: (e: unkn
   )
 }
 
-function General({ s, set, fail }: { s: Settings; set: Set; fail: (e: unknown) => void }) {
+function General({ s, set, fail, openNews }: { s: Settings; set: Set; fail: (e: unknown) => void; openNews: () => void }) {
   return (
     <>
       <h3>{t('dialogs.language')}</h3>
@@ -119,7 +121,7 @@ function General({ s, set, fail }: { s: Settings; set: Set; fail: (e: unknown) =
       <Check label={t('dialogs.showASlideOnlyOn')} checked={s.safeMode} onChange={(safeMode) => set({ safeMode })} />
       <Field label={t('set.uiScale', { p0: Math.round(s.uiScale * 100) })}><input type="range" min={0.8} max={1.4} step={0.05} value={s.uiScale} onChange={(e) => set({ uiScale: Number(e.target.value) })} /></Field>
       <Field label={t('set.thumbSize', { p0: s.thumbSize })}><input type="range" min={140} max={420} step={10} value={s.thumbSize} onChange={(e) => set({ thumbSize: Number(e.target.value) })} /></Field>
-      <UpdateSection s={s} set={set} fail={fail} />
+      <UpdateSection s={s} set={set} fail={fail} openNews={openNews} />
     </>
   )
 }

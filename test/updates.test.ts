@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parseXml } from 'builder-util-runtime'
-import { newer, noReleases, Updates } from '../src/main/updates'
+import { noReleases, Updates } from '../src/main/updates'
+import { CHANGELOG, newer, whatsNew } from '../src/shared/changelog'
+import { version } from '../package.json'
 
 afterEach(() => vi.unstubAllGlobals())
 const answer = (status: number, body: unknown = {}): void => { vi.stubGlobal('fetch', async () => new Response(JSON.stringify(body), { status })) }
@@ -25,5 +27,22 @@ describe('оновлення', () => {
     try { parseXml('<feed><title>Release notes</title></feed>').element('entry', false, 'No published versions on GitHub') } catch (e) { error = e }
     expect(noReleases(error)).toBe(true)
     expect(noReleases(new Error('net::ERR_INTERNET_DISCONNECTED'))).toBe(false)
+  })
+})
+
+describe('що нового', () => {
+  it('є запис для цієї версії, обома мовами, найновіші перші', () => {
+    expect(CHANGELOG[0].version).toBe(version)
+    CHANGELOG.forEach((r, i) => {
+      expect(r.changes.uk.length).toBeGreaterThan(0)
+      expect(r.changes.en).toHaveLength(r.changes.uk.length)
+      if (i) expect(newer(CHANGELOG[i - 1].version, r.version)).toBe(true)
+    })
+  })
+  it('показує пропущені версії, а не лише останню', () => {
+    expect(whatsNew('0.7.2', '0.7.4').map((r) => r.version)).toEqual(['0.7.4', '0.7.3'])
+    expect(whatsNew('0.7.4', '0.7.4')).toEqual([])
+    expect(whatsNew('', '0.7.4').map((r) => r.version)).toEqual(['0.7.4'])
+    expect(whatsNew('0.7.4', '0.7.3')).toEqual([])
   })
 })

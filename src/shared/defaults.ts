@@ -70,6 +70,7 @@ export const defaultSettings: Settings = {
   digits: false,
   view: 'slides',
   welcomed: false,
+  seenVersion: '',
   uiScale: 1,
   thumbSize: 230,
   restoreOutputs: true,

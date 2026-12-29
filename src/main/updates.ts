@@ -1,18 +1,9 @@
 import { t } from '../shared/i18n'
 import type { UpdateState } from '../shared/types'
+import { newer } from '../shared/changelog'
 
 const REPO = 'vlasikdavid/COPY'
 export const PAGE = `https://github.com/${REPO}/releases/latest`
-
-/** «0.10.0» новіша за «0.9.3». Нечислове вважаємо старішим: краще не запропонувати, ніж запропонувати зайве. */
-export function newer(a: string, b: string): boolean {
-  const parts = (v: string): number[] | null => (/^v?\d+(\.\d+)*$/.test(v) ? v.replace(/^v/, '').split('.').map(Number) : null)
-  const x = parts(a)
-  const y = parts(b)
-  if (!x || !y) return false
-  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0)
-  return false
-}
 
 /** На GitHub ще немає жодного випуску. Для electron-updater це помилка, для оператора ні: новішої версії просто немає. */
 export const noReleases = (e: unknown): boolean => e instanceof Error && e.message.startsWith('No published versions on GitHub')
