@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<title>Світло, програма для служіння</title>
+<meta name="claude:search" content="Сайт української програми «Світло» для показу пісень, Біблії та медіа на екрані церкви. Можна погортати слайди на намальованому екрані зали, побачити знімки програми, ціну, порівняння з іншими програмами, відповіді й контакти. Темно-фіолетова сторінка з променем проєктора.">
+<meta name="description" content="Пісні, Біблія й медіа на екрані церкви. Працює без інтернету, для Windows і Mac. 99 доларів на рік.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="img/icon.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;800&family=Literata:wght@500;700&display=swap">
+<style>
+:root{--plum:#2a1d3c;--deep:#1c1428;--lift:#3d2c55;--lamp:#f2b84b;--sheet:#fff3d6;--ink:#241833;--soft:#cfc3df}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:76px}
+body{margin:0;background:var(--plum);color:#fff;color-scheme:dark;font:17px/1.55 'Golos Text',system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,p,ul,dl,dd,figure{margin:0;padding:0}ul{list-style:none}
+h1{font-size:clamp(36px,5.2vw,58px);line-height:1.04;font-weight:800;letter-spacing:-.02em;text-wrap:balance}
+h2{font-size:clamp(30px,3.8vw,44px);line-height:1.08;font-weight:800;letter-spacing:-.015em;text-wrap:balance}
+h3{font-size:21px;line-height:1.25;font-weight:600}
+p{max-width:62ch;text-wrap:pretty}
+a{color:inherit}img{display:block;max-width:100%;height:auto}
+:focus-visible{outline:3px solid var(--lamp);outline-offset:3px}
+.band{padding:clamp(48px,7vw,96px) max(5vw,16px)}.in{max-width:1200px;margin:auto}
+.light{background:var(--sheet);color:var(--ink);color-scheme:light}.deep{background:var(--deep)}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:52px;padding:0 24px;border:0;border-radius:10px;background:var(--lamp);color:var(--ink);font:600 17px/1.2 'Golos Text',sans-serif;text-decoration:none;cursor:pointer}
+.btn:hover{background:#ffcb66}.btn.line{background:none;color:inherit;box-shadow:inset 0 0 0 2px currentColor}.btn.line:hover{background:#ffffff1a}
+nav{position:sticky;top:0;z-index:5;background:var(--plum);padding:0 max(5vw,16px)}
+nav .in{display:flex;align-items:center;gap:26px;min-height:64px}
+nav a{text-decoration:none;min-height:44px;display:flex;align-items:center}nav a:hover{color:var(--lamp)}
+.brand{font:700 25px Literata,serif;color:var(--lamp);margin-right:auto}
+.hero{padding-top:clamp(16px,3vw,40px);background:linear-gradient(var(--plum),var(--deep))}
+.hero .in{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(24px,4vw,56px);align-items:center}
+.say{display:grid;gap:22px;justify-items:start}.say p{color:var(--soft);font-size:19px}.say b{color:#fff}
+.acts{display:flex;flex-wrap:wrap;gap:12px}
+.hall{position:relative;aspect-ratio:10/8.4;border-radius:18px;overflow:hidden;background:linear-gradient(#4a3564,#2d2041 62%,#1a1225)}
+.hall>svg{position:absolute;inset:0;width:100%;height:100%}
+.sheet{position:absolute;left:7%;right:7%;top:6%;aspect-ratio:16/9;border:6px solid var(--sheet);border-radius:4px;container-type:size;display:grid;place-content:center;text-align:center;padding:3%;white-space:pre-line;box-shadow:0 0 60px #f2b84b55;font-size:9.6cqh}
+.sheet div{font-size:11.5cqh;line-height:1.22;font-weight:600}.sheet small{display:block;font-size:4.6cqh;margin-top:3cqh;opacity:.8}
+.sheet.song{background:linear-gradient(160deg,#36204a,#a4532b)}.sheet.word{background:linear-gradient(160deg,#141a33,#35447a)}.sheet.word div{font:500 9.6cqh/1.28 Literata,serif}.sheet.off{background:#000}
+.pick{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:12px}
+.pick button{min-height:52px;padding:6px;border:0;border-radius:9px;background:var(--lift);color:#fff;font:500 15px/1.2 'Golos Text',sans-serif;cursor:pointer}
+.pick button:hover{background:#503b6d}.pick [aria-pressed=true]{background:var(--lamp);color:var(--ink)}
+.row{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,4fr);gap:clamp(24px,4vw,56px);align-items:center;margin-top:clamp(36px,6vw,80px)}
+.row.flip{grid-template-columns:minmax(0,4fr) minmax(0,7fr)}.row.flip figure{order:2}
+.row div{display:grid;gap:12px}figure img{border-radius:12px;box-shadow:0 18px 44px #24183355}
+.more{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:34px clamp(24px,4vw,56px);margin-top:40px}
+.more p{color:var(--soft);margin-top:6px}
+.price{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(32px,5vw,72px);align-items:end}
+.sum{font-size:clamp(84px,13vw,150px);font-weight:800;line-height:.9;letter-spacing:-.05em}
+.price>div{display:grid;gap:18px;justify-items:start}.price ul{display:grid;gap:8px}.price li{padding-left:26px;position:relative}
+.price li:before{content:"";position:absolute;left:3px;top:.42em;width:12px;height:6px;border:solid var(--ink);border-width:0 0 3px 3px;transform:rotate(-45deg)}
+.bars{display:grid;gap:14px;width:100%}.bars div{display:grid;gap:4px}.bars span{display:flex;justify-content:space-between;gap:12px}
+.bars i{display:block;height:26px;border-radius:4px;background:#24183333}.bars .us i{background:var(--ink)}.bars .us span{font-weight:800}
+.note{font-size:14px;opacity:.78}
+details{border-top:1px solid #ffffff2e;padding:4px 0}details:last-child{border-bottom:1px solid #ffffff2e}
+summary{cursor:pointer;font-weight:600;font-size:19px;padding:15px 0;min-height:44px}details p{color:var(--soft);padding-bottom:18px}
+.faq{margin-top:28px}
+.talk{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(28px,5vw,72px);margin-top:32px}
+dl div{display:grid;grid-template-columns:9.5em minmax(0,1fr);gap:12px;padding:13px 0;border-top:1px solid #24183326}dl div:last-child{border-bottom:1px solid #24183326}
+dt{opacity:.75}dd{font-weight:600;overflow-wrap:anywhere}dd.none{font-weight:400;opacity:.62;font-style:italic}
+.ask{margin-top:32px;background:#fff;border-radius:14px;padding:clamp(18px,3vw,30px);display:grid;gap:14px;justify-items:start}
+textarea{width:100%;min-height:180px;padding:14px;border:1px solid #24183355;border-radius:9px;background:#fff;color:var(--ink);font:16px/1.5 'Golos Text',sans-serif;resize:vertical}
+footer{background:var(--deep);padding:34px max(5vw,16px);color:var(--soft);font-size:15px}footer .in{display:flex;flex-wrap:wrap;gap:8px 28px}
+@media(max-width:860px){.hero .in,.row,.row.flip,.price,.talk{grid-template-columns:minmax(0,1fr)}.row.flip figure{order:0}.more{grid-template-columns:repeat(2,minmax(0,1fr))}nav .in{gap:16px}nav .far{display:none}}
+@media(max-width:520px){.more{grid-template-columns:minmax(0,1fr)}.pick{grid-template-columns:repeat(2,minmax(0,1fr))}dl div{grid-template-columns:minmax(0,1fr);gap:2px}.acts .btn{width:100%}.acts{width:100%}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<nav aria-label="Головне меню"><div class="in"><a class="brand" href="#top">Світло</a><a class="far" href="#can">Можливості</a><a class="far" href="#faq">Питання</a><a href="#price">Ціна</a><a href="#contacts">Контакти</a></div></nav>
+<main id="top">
+<section class="band hero"><div class="in">
+  <div class="say">
+    <h1>Пісні й Біблія на екрані вашої церкви</h1>
+    <p>«Світло» показує залі слова пісень, вірші, фото й відео. Програма українською, працює без інтернету, на Windows і Mac.</p>
+    <p><b>$99 на рік</b> за все, без окремих платних функцій.</p>
+    <div class="acts"><a class="btn" href="#contacts">Замовити</a><a class="btn line" href="#can">Що вміє програма</a></div>
+  </div>
+  <div>
+    <div class="hall">
+      <svg viewBox="0 0 1000 840" preserveAspectRatio="none" aria-hidden="true">
+        <defs><linearGradient id="g" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#f2b84b" stop-opacity=".75"/><stop offset="1" stop-color="#f2b84b" stop-opacity=".1"/></linearGradient></defs>
+        <path d="M486 745 70 50H930L514 745Z" fill="url(#g)"/>
+        <g fill="#241833" id="far"></g>
+        <rect x="446" y="730" width="108" height="42" rx="9" fill="#120c1b"/><circle cx="500" cy="746" r="13" fill="#ffe2a0"/>
+        <g fill="#0f0a17" id="near"></g>
+      </svg>
+      <div class="sheet song" id="sheet" aria-live="polite"></div>
+    </div>
+    <div class="pick" id="pick" role="group" aria-label="Що показати на екрані"></div>
+  </div>
+</div></section>
+
+<section class="band light" id="can"><div class="in">
+  <h2>Оператор бачить усе служіння в одному вікні</h2>
+  <div class="row"><figure><img src="img/pult.webp" width="1600" height="689" alt="Пульт оператора: список пісень, слайди пісні та екран зали"></figure>
+    <div><h3>Пісні</h3><p>Пошук за номером, назвою чи будь-яким рядком. Вставлений текст сам ділиться на куплети й приспіви. Пісні можна взяти з PowerPoint, PDF, фото або пісенників VisioBible.</p></div></div>
+  <div class="row flip"><figure><img src="img/bibliia.webp" width="1300" height="1006" alt="Біблія: Псалом 23 розкладено на слайди"></figure>
+    <div><h3>Біблія</h3><p>Наберіть «Ів 3:16», і вірш готовий до показу. Є пошук за словами й два переклади на одному слайді. У програмі вже є переклад Куліша та King James Version, інші ви додаєте зі своїх файлів.</p></div></div>
+  <div class="row"><figure><img src="img/veduchi.webp" width="1100" height="620" alt="Екран для ведучих: поточний текст, наступні слова, годинник і таймер"></figure>
+    <div><h3>Окремий екран для ведучих</h3><p>Хор і проповідник бачать поточний текст, початок наступного слайда, годинник і таймер. Кожен блок можна пересунути, збільшити або сховати.</p></div></div>
+</div></section>
+
+<section class="band"><div class="in">
+  <h2>Від першої пісні до останнього «амінь»</h2>
+  <div class="more" id="more"></div>
+</div></section>
+
+<section class="band" id="price" style="background:var(--lamp);color:var(--ink);color-scheme:light"><div class="in price">
+  <div>
+    <h2>Удвічі дешевше</h2>
+    <div class="sum">$99</div>
+    <p>на рік за один комп’ютер. Або $10 на місяць.</p>
+    <ul><li>Усі функції програми</li><li>Усі оновлення протягом оплаченого строку</li><li>Допомога з установленням і перенесенням пісень</li></ul>
+    <a class="btn" href="#contacts" style="background:var(--ink);color:#fff">Замовити</a>
+  </div>
+  <div>
+    <h3>Скільки коштує рік для одного комп’ютера</h3>
+    <div class="bars" id="bars"></div>
+    <p class="note">Найдешевші річні тарифи для нових клієнтів за оглядами 2026 року. EasyWorship: тариф Basic для церков до 99 людей. Перед покупкою перевіряйте ціни на сайтах виробників.</p>
+  </div>
+</div></section>
+
+<section class="band deep" id="faq"><div class="in">
+  <h2>Питання перед покупкою</h2>
+  <div class="faq" id="qa"></div>
+</div></section>
+
+<section class="band light" id="contacts"><div class="in">
+  <h2>Замовити або запитати</h2>
+  <div class="talk"><dl id="ways"></dl><dl id="firm"></dl></div>
+  <div class="ask"><h3>Готове повідомлення для замовлення</h3>
+    <textarea id="msg" aria-label="Текст замовлення">Вітаю! Хочу придбати програму «Світло».
+Церква, місто:
+Комп’ютер (Windows чи Mac):
+Скільки комп’ютерів:
+Оплата (на рік чи на місяць):</textarea>
+    <button class="btn" id="copy">Скопіювати</button><p class="note" id="done" role="status">Допишіть свої дані, скопіюйте текст і надішліть нам будь-яким зручним способом.</p></div>
+</div></section>
+</main>
+<footer><div class="in" id="foot"></div></footer>
+<script src="contacts.js"></script>
+<script>
+{
+const $=(i)=>document.getElementById(i)
+const esc=(s)=>String(s).replace(/[&<>"']/g,(c)=>`&#${c.charCodeAt(0)};`)
+const slides=[
+ ['Куплет 1','song','Боже великий, єдиний,\nНам Україну храни,\nВолі і світу промінням\nТи її осіни.'],
+ ['Куплет 2','song','Світлом науки і знання\nНас, дітей, просвіти,\nВ чистій любові до краю\nТи нас, Боже, зрости.'],
+ ['Ів 3:16','word','Так бо полюбив Бог сьвіт, що Сина свого єдинородного дав, щоб кожен, віруючий в Него, не погиб, а мав життє вічнє.','Івана 3:16 · Куліш'],
+ ['Чорний екран','off','']]
+const show=(n)=>{
+ const [,kind,text,ref]=slides[n]
+ $('sheet').className='sheet '+kind
+ $('sheet').innerHTML=text?`<div>${esc(text)}${ref?`<small>${esc(ref)}</small>`:''}</div>`:''
+ ;[...$('pick').children].forEach((b,i)=>b.setAttribute('aria-pressed',i===n))
+}
+$('pick').innerHTML=slides.map((s,i)=>`<button id="s${i}">${s[0]}</button>`).join('')
+$('pick').onclick=(e)=>{const b=e.target.closest('button');if(b)show(+b.id.slice(1))}
+show(0)
+const heads=(y,r,step,off)=>Array.from({length:Math.ceil(1000/step)+1},(_,i)=>{const x=i*step+off;if(Math.abs(x-500)<70)return'';const h=y+(i*37%17);return`<circle cx="${x}" cy="${h}" r="${r}"/><path d="M${x-r*1.9} 860q0-${860-h-r*1.1} ${r*1.9}-${860-h-r*1.1}t${r*1.9} ${860-h-r*1.1}Z"/>`}).join('')
+$('far').innerHTML=heads(690,24,88,12);$('near').innerHTML=heads(765,34,130,50)
+$('more').innerHTML=[
+ ['Слухає проповідь','Проповідник каже «Івана, третій розділ, шістнадцятий вірш», і програма пропонує цей вірш оператору. Може працювати без інтернету.'],
+ ['План служіння','Пісні, вірші, картинки й таймери стоять підряд. Пробіл веде від одного до наступного.'],
+ ['Слайди, фото й відео','Свої слайди з текстом і картинками, фони, теми та вісім переходів.'],
+ ['Таймер і повідомлення','Відлік до початку й рядок поверх екрана, коли треба щось сказати без оголошення.'],
+ ['Трансляція','Титри з прозорим фоном для OBS, без додаткових програм.'],
+ ['Запис звуку','Проповідь записується з мікшера у файл WAV просто з пульта.']
+].map(([h,p])=>`<div><h3>${h}</h3><p>${p}</p></div>`).join('')
+$('bars').innerHTML=[['ProPresenter',289],['Proclaim',269.99],['EasyWorship',210],['MediaShout LE',198],['Світло',99]]
+ .map(([n,v])=>`<div class="${v===99?'us':''}"><span><span>${n}</span><span>$${Math.round(v)}</span></span><i style="width:${v/2.89}%"></i></div>`).join('')
+$('qa').innerHTML=[
+ ['Чи потрібен інтернет під час служіння?','Ні. Пісні, Біблія, медіа й екрани працюють без нього. Інтернет потрібен для завантаження та оновлень. Для слухання проповіді є локальний режим, його модель (137 МБ) завантажується один раз.'],
+ ['На яких комп’ютерах працює?','Windows 10 або 11 (64-розрядна) і Mac із чипом Apple або Intel. Щоб показувати залі, під’єднайте проєктор або телевізор другим екраном.'],
+ ['Чи можна перенести пісні з VisioBible?','Так. Виберіть теку VisioBible, і програма сама знайде пісенники та переклади Біблії й скопіює їх. Старі файли лишаться на місці.'],
+ ['Чому немає сучасних перекладів Біблії?','Їх захищає авторське право. У програмі є переклад Куліша й King James Version, а куплені або дозволені вам модулі ви додаєте самі.'],
+ ['Чи є додаткові витрати?','Для роботи програми немає. За бажанням можна під’єднати точніше розпізнавання мови Deepgram: це окремий сервіс, він бере плату за хвилину.'],
+ ['Чому Windows або Mac попереджає під час установлення?','Програма ще не має платного цифрового підпису. На Windows натисніть «Докладніше», потім «Усе одно виконати». На Mac: «Системні параметри → Приватність і безпека → Все одно відкрити».']
+].map(([q,a])=>`<details><summary>${q}</summary><p>${a}</p></details>`).join('')
+const c=window.CONTACTS||{}
+const link=(u,t)=>`<a href="${esc(u)}">${esc(t)}</a>`
+const row=(n,v,f)=>`<div><dt>${n}</dt>${v?`<dd>${f?f(v):esc(v)}</dd>`:'<dd class="none">Ще не вказано</dd>'}</div>`
+const tel=(v)=>link('tel:'+v.replace(/[^+\d]/g,''),v)
+$('ways').innerHTML=row('Телефон',c.phone,tel)+row('Telegram',c.telegram,(v)=>link('https://t.me/'+v,'@'+v))+row('Viber',c.viber,tel)+row('Пошта',c.email,(v)=>link('mailto:'+v,v))+row('Instagram',c.instagram,(v)=>link('https://www.instagram.com/'+v,'@'+v))
+$('firm').innerHTML=row('Продавець',c.seller)+row('Код',c.taxId)+row('Адреса',c.address)+row('Години відповіді',c.hours)+row('Оплата',c.payment)
+$('foot').innerHTML=['Світло, програма для служіння',c.seller,c.phone,c.email].filter(Boolean).map((x)=>`<span>${esc(x)}</span>`).join('')
+$('copy').onclick=()=>navigator.clipboard.writeText($('msg').value).then(()=>{$('done').textContent='Скопійовано. Вставте текст у повідомлення.'},()=>{$('msg').select();$('done').textContent='Текст виділено: скопіюйте його вручну.'})
+}
+</script>
+<script type="module">const h=self.claude?.hot,m=document.getElementById('msg'),o=m.value;h?.snapshot(()=>({m:m.value===o?null:m.value}));h?.ready(d=>{if(d?.m)m.value=d.m})</script>
+</body>
+</html>
