@@ -271,6 +271,8 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
     }
     return Math.max(0, deck.slides.findIndex(inRange))
   }
+  /** Те, що піде на екран після «Висвітлити» */
+  const selected = deck?.slides[pickedAt()]
   const select = (dir: 1 | -1): void => {
     const s = deck?.slides[picked || liveRef.current.key ? pickedAt() + dir : pickedAt()]
     if (s) pick(s.key)
@@ -766,6 +768,10 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
         </div>
         <div className={`thumb big ${live.slide && !live.black && !live.blackout ? 'live' : ''}`}><LiveView live={live} sound={false} /></div>
         <div className="under-live">
+          <div className="next-box" title={t('main.selectedHint')}>
+            <div className="thumb selected">{selected && <Thumb slide={selected.slide} />}</div>
+            <small>{t('main.selected')}</small>
+          </div>
           <div className="next-box">
             <div className="thumb next">{live.next && <Thumb slide={live.next} />}</div>
             <small>{t('main.next')}</small>
@@ -807,7 +813,7 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
         <SettingsDialog
           lib={lib} live={live} save={save} translations={translations} fail={fail} onClose={close}
           section={dialog.section} setSection={(section) => setDialog({ kind: 'settings', section })}
-          importFolder={() => void importFrom('folder')}
+          importFolder={() => void importFrom('folder')} addImages={importMedia}
           openOutputs={() => setDialog({ kind: 'outputs' })}
           openTranslations={() => setDialog({ kind: 'translations' })}
           onRestored={(l) => { setLib(l); setLang(l.settings.lang); setOpenState(null); void reload().catch(fail); close() }}

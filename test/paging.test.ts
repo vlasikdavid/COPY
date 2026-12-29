@@ -18,6 +18,11 @@ it('складає вірші разом, доки вміщаються', () => 
   const v = [1, 2, 3].map((verse) => ({ verse, text: 'а'.repeat(40), second: '' }))
   expect(versePages(v, 100, true).map((p) => [p.from, p.to])).toEqual([[1, 2], [3, 3]])
   expect(versePages(v, 100, false)).toHaveLength(3)
+  expect(versePages(v, 100, false)[0].text).not.toMatch(/^1 /)
+  expect(versePages(v, 100, false, true, true).map((p) => p.text.slice(0, 2))).toEqual(['1 ', '2 ', '3 '])
+  expect(versePages(v, 100, false, false, true)[0].text).not.toMatch(/^1 /)
+  // У другого перекладу своя нумерація
+  expect(versePages([{ verse: 2, text: 'раз', second: 'one', secondVerse: 1 }], 100, false, true, true)[0]).toMatchObject({ text: '2 раз', second: '1 one' })
   const long = versePages([{ verse: 5, text: 'слово '.repeat(50).trim(), second: 'word '.repeat(50).trim() }], 300, false)
   expect(long).toHaveLength(2)
   expect(long.every((p) => p.text && p.second && p.from === 5)).toBe(true)

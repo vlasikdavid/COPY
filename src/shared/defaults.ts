@@ -82,6 +82,7 @@ export const defaultSettings: Settings = {
   refColor: '',
   showTranslation: true,
   verseNumbers: true,
+  verseNumberSingle: true,
   songCredits: false,
   songEnd: true,
   hiddenTranslations: ['kjv'],

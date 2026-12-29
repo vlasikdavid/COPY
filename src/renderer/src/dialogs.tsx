@@ -5,11 +5,12 @@ import { EXPECTED } from '../../shared/catalog'
 import { looksLikeSong, structureSong } from '../../shared/songtext'
 import { parseSong } from '../../shared/text'
 import { pauseTimer, resetTimer, startTimer } from '../../shared/timer'
-import type { Alert, Background, BibleStats, ImportResult, ImportScan, Library, License, LiveState, MediaItem, OutputRole, OutputsState, PlanItem, Song, Theme, Timer, TranslationInfo } from '../../shared/types'
+import type { Alert, BibleStats, ImportResult, ImportScan, Library, License, LiveState, MediaItem, OutputRole, OutputsState, PlanItem, Song, Theme, Timer, TranslationInfo } from '../../shared/types'
 import { resolveTheme, themeName } from './deck'
 import { AlertView, Thumb, TimerText } from './slides'
 import { preparePhoto } from './photo'
-import { TextStyle } from './textstyle'
+import type { ScreenSection } from './settings'
+import { ThemeStyle } from './textstyle'
 import { Check, Empty, Field, Modal, Segmented } from './ui'
 
 type Save = (patch: Partial<Library>) => void
@@ -160,13 +161,6 @@ export function ThemesDialog({ lib, save, addImages, onClose }: { lib: Library; 
   const [id, setId] = useState(lib.settings.songThemeId)
   const theme = lib.themes.find((t) => t.id === id) ?? lib.themes[0]
   const set = (p: Partial<Theme>): void => save({ themes: lib.themes.map((t) => (t.id === theme.id ? { ...t, ...p } : t)) })
-  const bg = theme.background
-  const setKind = (kind: Background['kind']): void => {
-    if (kind === bg.kind) return
-    if (kind === 'color') set({ background: { kind, color: '#101820' } })
-    if (kind === 'gradient') set({ background: { kind, from: '#14182c', to: '#33406b' } })
-    if (kind === 'media' && lib.media[0]) set({ background: { kind, mediaId: lib.media[0].id }, dim: 0.4 })
-  }
   const add = (source: Theme, name: string): void => {
     const copy = { ...source, id: crypto.randomUUID(), name }
     save({ themes: [...lib.themes, copy] })
@@ -181,7 +175,7 @@ export function ThemesDialog({ lib, save, addImages, onClose }: { lib: Library; 
             {lib.themes.map((t) => (
               <li key={t.id}>
                 <button aria-pressed={t.id === theme.id} onClick={() => setId(t.id)}>
-                  <span className="thumb"><Thumb slide={{ type: 'text', text: 'Аа', footer: '', theme: resolveTheme({ ...t, fill: false, size: 34, align: 'center', position: 'center' }, lib.media) }} /></span>
+                  <span className="thumb"><Thumb slide={{ type: 'text', text: 'Aa', footer: '', theme: resolveTheme({ ...t, fill: false, size: 34, align: 'center', position: 'center' }, lib.media) }} /></span>
                   {themeName(t)}
                 </button>
               </li>
@@ -194,29 +188,7 @@ export function ThemesDialog({ lib, save, addImages, onClose }: { lib: Library; 
           <div className="columns">
             <Field label={t('dialogs.title')}><input value={themeName(theme)} onChange={(e) => set({ name: e.target.value })} /></Field>
           </div>
-          <TextStyle theme={theme} set={set} />
-          <div className="columns">
-            <Segmented label={t('dialogs.background')} value={bg.kind} onChange={setKind} options={[['color', t('dialogs.colour')], ['gradient', t('dialogs.gradient')], ['media', t('dialogs.file')]]} />
-            {bg.kind === 'color' && <input type="color" aria-label={t('dialogs.backgroundColour')} value={bg.color} onChange={(e) => set({ background: { ...bg, color: e.target.value } })} />}
-            {bg.kind === 'gradient' && (
-              <span className="pair">
-                <input type="color" aria-label={t('dialogs.gradientStart')} value={bg.from} onChange={(e) => set({ background: { ...bg, from: e.target.value } })} />
-                <input type="color" aria-label={t('dialogs.gradientEnd')} value={bg.to} onChange={(e) => set({ background: { ...bg, to: e.target.value } })} />
-              </span>
-            )}
-            {bg.kind === 'media' && (
-              <select aria-label={t('dialogs.backgroundFile')} value={bg.mediaId} onChange={(e) => set({ background: { kind: 'media', mediaId: e.target.value } })}>
-                {lib.media.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-              </select>
-            )}
-            <button onClick={() => void addImages().then((items) => items[0] && set({ background: { kind: 'media', mediaId: items[0].id }, dim: theme.dim || 0.3 }))}><ImagePlus size={16} />{t('image.add')}</button>
-          </div>
-          <Field label={t('dialogs.darkenBackground', { p0: Math.round(theme.dim * 100) })}><input type="range" min={0} max={0.9} step={0.05} value={theme.dim} onChange={(e) => set({ dim: Number(e.target.value) })} /></Field>
-          <div className="columns">
-            <Segmented label={t('dialogs.alignment')} value={theme.align} onChange={(align) => set({ align })} options={[['left', t('dialogs.left')], ['center', t('dialogs.centre')]]} />
-            <Segmented label={t('dialogs.position')} value={theme.position} onChange={(position) => set({ position })} options={[['top', t('dialogs.top')], ['center', t('dialogs.middle')], ['bottom', t('dialogs.bottom')]]} />
-          </div>
-          <Check label={t('dialogs.capitalLetters')} checked={theme.uppercase} onChange={(uppercase) => set({ uppercase })} />
+          <ThemeStyle theme={theme} set={set} media={lib.media} addImages={addImages} />
           <div className="tools">
             <button disabled={theme.id === lib.settings.songThemeId} onClick={() => save({ settings: { ...lib.settings, songThemeId: theme.id } })}>{theme.id === lib.settings.songThemeId ? t('dialogs.defaultForSongs') : t('dialogs.useForSongs')}</button>
             <button disabled={theme.id === lib.settings.bibleThemeId} onClick={() => save({ settings: { ...lib.settings, bibleThemeId: theme.id } })}>{theme.id === lib.settings.bibleThemeId ? t('dialogs.defaultForBible') : t('dialogs.useForBible')}</button>
@@ -350,7 +322,7 @@ export function AlertDialog({ live, saved, onSaved, updateLive, onClose }: {
   )
 }
 
-export function OutputsDialog({ outputs, setup, onClose }: { outputs: OutputsState; setup: (screen: 'screens' | 'stage') => void; onClose: () => void }) {
+export function OutputsDialog({ outputs, setup, onClose }: { outputs: OutputsState; setup: (screen: ScreenSection) => void; onClose: () => void }) {
   const others = outputs.displays.filter((d) => !d.operator)
   return (
     <Modal title={t('main.screens')} onClose={onClose}>

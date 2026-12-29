@@ -5,17 +5,21 @@ import { defaultSettings, emptyLive } from '../../shared/defaults'
 import { getLang, t } from '../../shared/i18n'
 import { ACTIONS, assign, comboOf, customTargets, formatCombo, isReserved, isTarget, keysOf, resetAction, TARGETS, unassign, type ActionId, type TargetKind } from '../../shared/keys'
 import { detectLanguage } from '../../shared/language'
-import type { Library, LiveState, OfflineModel, Settings, SlideLayout, Song, Transition, TranslationInfo } from '../../shared/types'
+import type { Library, LiveState, MediaItem, OfflineModel, Settings, Slide, SlideLayout, Song, Transition, TranslationInfo } from '../../shared/types'
+import { markEnd } from '../../shared/songtext'
 import { normalize } from '../../shared/text'
-import { planTitle, themeFor, themeName } from './deck'
+import { planTitle, resolveTheme, themeFor, themeName } from './deck'
 import { langName } from './dialogs'
 import { captureAudio, isAutoGain } from './listening'
-import { LiveView } from './slides'
+import { LiveView, Thumb } from './slides'
 import { StageEditor } from './stage'
-import { TextStyle } from './textstyle'
+import { ThemeStyle } from './textstyle'
 import { Check, Field, Modal, Segmented } from './ui'
 
-export type Section = 'general' | 'screens' | 'stage' | 'bible' | 'songs' | 'speech' | 'audio' | 'keys' | 'data'
+/** Вкладка «Екрани»: пісні на екрані, Біблія на екрані, екран ведучих, спільне */
+export type ScreenSection = 'screens' | 'screenBible' | 'stage' | 'screenCommon'
+const SCREENS: Section[] = ['screens', 'screenBible', 'stage', 'screenCommon']
+export type Section = ScreenSection | 'general' | 'bible' | 'songs' | 'speech' | 'audio' | 'keys' | 'data'
 type Set = (p: Partial<Settings>) => void
 
 const MAC = navigator.userAgent.includes('Mac')
@@ -36,7 +40,7 @@ const sections = (): [Section, string, typeof Mic][] => [
   ['data', t('set.data'), Database]
 ]
 
-export function SettingsDialog({ lib, live, save, section, setSection, translations, importFolder, openOutputs, openTranslations, onRestored, fail, onClose }: {
+export function SettingsDialog({ lib, live, save, section, setSection, translations, importFolder, addImages, openOutputs, openTranslations, onRestored, fail, onClose }: {
   lib: Library
   live: LiveState
   save: (patch: Partial<Library>) => void
@@ -44,6 +48,7 @@ export function SettingsDialog({ lib, live, save, section, setSection, translati
   setSection: (s: Section) => void
   translations: TranslationInfo[]
   importFolder: () => void
+  addImages: () => Promise<MediaItem[]>
   openOutputs: () => void
   openTranslations: () => void
   onRestored: (l: Library) => void
@@ -57,14 +62,14 @@ export function SettingsDialog({ lib, live, save, section, setSection, translati
       <div className="settings">
         <nav aria-label={t('main.settings')}>
           {sections().map(([id, label, Icon]) => (
-            <button key={id} aria-current={section === id || (id === 'screens' && section === 'stage')} onClick={() => setSection(id)}><Icon size={17} />{label}</button>
+            <button key={id} aria-current={section === id || (id === 'screens' && SCREENS.includes(section))} onClick={() => setSection(id)}><Icon size={17} />{label}</button>
           ))}
         </nav>
         <div className="settings-body">
           {section === 'general' && <General s={s} set={set} fail={fail} />}
-          {(section === 'screens' || section === 'stage') && <Screens lib={lib} save={save} set={set} live={live} show={section} setShow={setSection} openOutputs={openOutputs} />}
-          {section === 'bible' && <Bible lib={lib} set={set} translations={translations} manage={openTranslations} />}
-          {section === 'songs' && <Songs lib={lib} save={save} set={set} />}
+          {SCREENS.includes(section) && <Screens lib={lib} save={save} set={set} live={live} show={section as ScreenSection} setShow={setSection} openOutputs={openOutputs} addImages={addImages} translations={translations} />}
+          {section === 'bible' && <Bible s={s} set={set} translations={translations} manage={openTranslations} look={() => setSection('screenBible')} />}
+          {section === 'songs' && <Songs lib={lib} save={save} look={() => setSection('screens')} />}
           {section === 'speech' && <Speech s={s} set={set} fail={fail} />}
           {section === 'audio' && <Audio s={s} set={set} fail={fail} />}
           {section === 'keys' && <Keys lib={lib} set={set} fail={fail} />}
@@ -119,28 +124,105 @@ function General({ s, set, fail }: { s: Settings; set: Set; fail: (e: unknown) =
   )
 }
 
-function MainScreen({ lib, save, set }: { lib: Library; save: (p: Partial<Library>) => void; set: Set }) {
+/** Приклад слайда вгорі видно весь час, поки гортаються налаштування. */
+function Look({ children, lib, slide, n = 0 }: { children?: ReactNode; lib: Library; slide: Slide; n?: number }) {
   const s = lib.settings
-  const [target, setTarget] = useState<'songThemeId' | 'bibleThemeId'>('songThemeId')
+  const live: LiveState = { ...emptyLive, key: String(n), slide, stage: s.stage, layout: s.layout, transition: n ? s.transition : 'cut', transitionMs: s.transitionMs }
+  return <div className="preview-row look"><div className="thumb big"><LiveView live={live} sound={false} /></div>{children}</div>
+}
+
+/** Тема пісень або Біблії: вибір і весь її вигляд. */
+function ThemeOf({ lib, save, target, addImages }: { lib: Library; save: (p: Partial<Library>) => void; target: 'songThemeId' | 'bibleThemeId'; addImages: () => Promise<MediaItem[]> }) {
+  const s = lib.settings
   const theme = lib.themes.find((x) => x.id === s[target]) ?? lib.themes[0]
-  const [n, setN] = useState(0)
-  const layout = (p: Partial<SlideLayout>): void => set({ layout: { ...s.layout, ...p } })
-  const live: LiveState = {
-    key: String(n), next: null, backdrop: null, black: false, blackout: false, alert: null, stage: s.stage, layout: s.layout,
-    timer: { kind: 'countdown', durationMs: 0, until: '', overrun: false, onScreen: false, running: false, accumulatedMs: 0, startedAt: 0, targetAt: 0 },
-    transition: s.transition, transitionMs: s.transitionMs,
-    slide: { type: 'text', text: t(n % 2 ? 'set.sample2' : 'set.sample1'), footer: '', theme: themeFor(lib, null, s[target]) }
+  const pick = (id: string): Partial<Library> => ({ settings: { ...s, [target]: id } })
+  const add = (): void => {
+    const copy = { ...theme, id: crypto.randomUUID(), name: t('dialogs.copy', { p0: themeName(theme) }) }
+    save({ themes: [...lib.themes, copy], ...pick(copy.id) })
   }
   return (
     <>
-      <div className="preview-row">
-        <div className="thumb big"><LiveView live={live} sound={false} /></div>
-        <button onClick={() => setN(n + 1)}>{t('set.preview')}</button>
+      <h3>{t('look.theme')}</h3>
+      <div className="theme-pick" role="radiogroup" aria-label={t('look.theme')}>
+        {lib.themes.map((x) => (
+          <button key={x.id} role="radio" aria-checked={x.id === theme.id} onClick={() => save(pick(x.id))}>
+            <span className="thumb"><Thumb slide={{ type: 'text', text: 'Aa', footer: '', theme: resolveTheme({ ...x, fill: false, size: 34, align: 'center', position: 'center' }, lib.media) }} /></span>
+            {themeName(x)}
+          </button>
+        ))}
       </div>
-      <h3>{t('style.title')}</h3>
-      <Segmented label={t('style.title')} value={target} onChange={setTarget} options={[['songThemeId', t('main.songs')], ['bibleThemeId', t('main.bible')]]} />
-      <p className="hint">{t('style.hint', { p0: themeName(theme) })}</p>
-      <TextStyle theme={theme} set={(p) => save({ themes: lib.themes.map((x) => (x.id === theme.id ? { ...x, ...p } : x)) })} />
+      <div className="tools"><button onClick={add}><Plus size={16} />{t('look.copy')}</button></div>
+      {s.songThemeId === s.bibleThemeId && <p className="hint">{t('look.shared')}</p>}
+      <h3>{t('look.style')}</h3>
+      <ThemeStyle theme={theme} set={(p) => save({ themes: lib.themes.map((x) => (x.id === theme.id ? { ...x, ...p } : x)) })} media={lib.media} addImages={addImages} />
+    </>
+  )
+}
+
+function SongLook({ lib, save, set, addImages }: { lib: Library; save: (p: Partial<Library>) => void; set: Set; addImages: () => Promise<MediaItem[]> }) {
+  const s = lib.settings
+  const text = `${t('set.sample1')}\n${t('set.sample2')}`
+  return (
+    <>
+      <Look lib={lib} slide={{ type: 'text', text: s.songEnd ? markEnd(text) : text, footer: s.songCredits ? t('look.songTitle') : '', theme: themeFor(lib, null, s.songThemeId) }} />
+      <ThemeOf lib={lib} save={save} target="songThemeId" addImages={addImages} />
+      <h3>{t('dialogs.textOnScreen')}</h3>
+      <Field label={s.maxLines ? t('dialogs.songLinesPerSlideAt', { p0: s.maxLines }) : t('dialogs.songLinesPerSlideNo')}>
+        <input type="range" min={0} max={14} value={s.maxLines} onChange={(e) => set({ maxLines: Number(e.target.value) })} />
+      </Field>
+      <Check label={t('set.credits')} checked={s.songCredits} onChange={(songCredits) => set({ songCredits })} />
+      <Check label={t('set.songEnd')} checked={s.songEnd} onChange={(songEnd) => set({ songEnd })} />
+    </>
+  )
+}
+
+function BibleLook({ lib, save, set, addImages, translations }: { lib: Library; save: (p: Partial<Library>) => void; set: Set; addImages: () => Promise<MediaItem[]>; translations: TranslationInfo[] }) {
+  const s = lib.settings
+  const current = translations.find((x) => x.id === s.translation)
+  const numbers = !s.verseNumbers ? 'off' : s.verseNumberSingle ? 'always' : 'many'
+  return (
+    <>
+      <Look lib={lib} slide={{
+        type: 'text', text: `${numbers === 'always' ? '16 ' : ''}${t('ref.sample')}`, theme: themeFor(lib, null, s.bibleThemeId), ref: { place: s.refPlace, size: s.refSize, color: s.refColor },
+        footer: [s.showReference && slideRef(s.refFormat, 42, 3, 16, 16), s.showTranslation && current?.short].filter(Boolean).join(' · ')
+      }} />
+      <h3>{t('look.numbers')}</h3>
+      <Segmented
+        label={t('look.numbers')} value={numbers} onChange={(v) => set({ verseNumbers: v !== 'off', verseNumberSingle: v === 'always' })}
+        options={[['always', t('look.numbersAlways')], ['many', t('look.numbersMany')], ['off', t('look.numbersOff')]]}
+      />
+      <h3>{t('look.reference')}</h3>
+      <Check label={t('set.reference')} checked={s.showReference} onChange={(showReference) => set({ showReference })} />
+      <Check label={t('set.translationName')} checked={s.showTranslation} onChange={(showTranslation) => set({ showTranslation })} />
+      {(s.showReference || s.showTranslation) && (
+        <>
+          <Segmented label={t('ref.place')} value={s.refPlace} onChange={(refPlace) => set({ refPlace })} options={[['top', t('ref.top')], ['bottom', t('ref.bottom')]]} />
+          {s.showReference && <Segmented label={t('ref.format')} value={s.refFormat} onChange={(refFormat) => set({ refFormat })} options={(['full', 'short', 'verse'] as const).map((f) => [f, slideRef(f, 42, 3, 16, 16)])} />}
+          <Field label={t('ref.size', { p0: s.refSize })}><input type="range" min={2} max={12} step={0.5} value={s.refSize} onChange={(e) => set({ refSize: Number(e.target.value) })} /></Field>
+          <div className="columns">
+            <Check label={t('ref.color')} checked={!!s.refColor} onChange={(on) => set({ refColor: on ? '#f2b84b' : '' })} />
+            {s.refColor && <input type="color" aria-label={t('ref.color')} value={s.refColor} onChange={(e) => set({ refColor: e.target.value })} />}
+          </div>
+        </>
+      )}
+      <ThemeOf lib={lib} save={save} target="bibleThemeId" addImages={addImages} />
+      <h3>{t('dialogs.textOnScreen')}</h3>
+      <Field label={t('dialogs.bibleCharactersPerSlideAt', { p0: s.maxChars })}><input type="range" min={120} max={800} step={20} value={s.maxChars} onChange={(e) => set({ maxChars: Number(e.target.value) })} /></Field>
+      <h3>{t('dialogs.twoTranslationsOnASlide')}</h3>
+      <Segmented label={t('dialogs.translationLayout')} value={s.secondLayout} onChange={(secondLayout) => set({ secondLayout })} options={[['rows', t('dialogs.oneAboveTheOther')], ['columns', t('dialogs.sideBySide')]]} />
+    </>
+  )
+}
+
+function CommonLook({ lib, set }: { lib: Library; set: Set }) {
+  const s = lib.settings
+  const [n, setN] = useState(0)
+  const layout = (p: Partial<SlideLayout>): void => set({ layout: { ...s.layout, ...p } })
+  return (
+    <>
+      <Look lib={lib} n={n} slide={{ type: 'text', text: t(n % 2 ? 'set.sample2' : 'set.sample1'), footer: '', theme: themeFor(lib, null, s.songThemeId) }}>
+        <button onClick={() => setN(n + 1)}>{t('set.preview')}</button>
+      </Look>
       <h3>{t('dialogs.slideTransition')}</h3>
       <div className="choices" role="radiogroup" aria-label={t('dialogs.transition')}>
         {([
@@ -178,17 +260,8 @@ function MainScreen({ lib, save, set }: { lib: Library; save: (p: Partial<Librar
   )
 }
 
-function Bible({ lib, set, translations, manage }: { lib: Library; set: Set; translations: TranslationInfo[]; manage: () => void }) {
-  const s = lib.settings
+function Bible({ s, set, translations, manage, look }: { s: Settings; set: Set; translations: TranslationInfo[]; manage: () => void; look: () => void }) {
   const name = (x: TranslationInfo): string => (getLang() === 'en' ? x.nameEn : x.name)
-  const current = translations.find((x) => x.id === s.translation)
-  const sample: LiveState = {
-    ...emptyLive, key: 'sample', layout: s.layout, transition: 'cut',
-    slide: {
-      type: 'text', text: t('ref.sample'), theme: themeFor(lib, null, s.bibleThemeId), ref: { place: s.refPlace, size: s.refSize, color: s.refColor },
-      footer: [s.showReference && slideRef(s.refFormat, 42, 3, 16, 16), s.showTranslation && current?.short].filter(Boolean).join(' · ')
-    }
-  }
   return (
     <>
       <h3>{t('set.visible')}</h3>
@@ -207,32 +280,12 @@ function Bible({ lib, set, translations, manage }: { lib: Library; set: Set; tra
         ))}
       </ul>
       <p className="hint">{t('set.visibleHint')}</p>
-      <div className="tools"><button onClick={manage}>{t('library.manageTranslations')}</button></div>
-      <h3>{t('dialogs.textOnScreen')}</h3>
-      <div className="thumb big ref-preview"><LiveView live={sample} sound={false} /></div>
-      <Check label={t('set.reference')} checked={s.showReference} onChange={(showReference) => set({ showReference })} />
-      <Check label={t('set.translationName')} checked={s.showTranslation} onChange={(showTranslation) => set({ showTranslation })} />
-      {(s.showReference || s.showTranslation) && (
-        <>
-          <Segmented label={t('ref.place')} value={s.refPlace} onChange={(refPlace) => set({ refPlace })} options={[['top', t('ref.top')], ['bottom', t('ref.bottom')]]} />
-          {s.showReference && <Segmented label={t('ref.format')} value={s.refFormat} onChange={(refFormat) => set({ refFormat })} options={(['full', 'short', 'verse'] as const).map((f) => [f, slideRef(f, 42, 3, 16, 16)])} />}
-          <Field label={t('ref.size', { p0: s.refSize })}><input type="range" min={2} max={12} step={0.5} value={s.refSize} onChange={(e) => set({ refSize: Number(e.target.value) })} /></Field>
-          <div className="columns">
-            <Check label={t('ref.color')} checked={!!s.refColor} onChange={(on) => set({ refColor: on ? '#f2b84b' : '' })} />
-            {s.refColor && <input type="color" aria-label={t('ref.color')} value={s.refColor} onChange={(e) => set({ refColor: e.target.value })} />}
-          </div>
-        </>
-      )}
-      <Check label={t('set.verseNumbers')} checked={s.verseNumbers} onChange={(verseNumbers) => set({ verseNumbers })} />
-      <Field label={t('dialogs.bibleCharactersPerSlideAt', { p0: s.maxChars })}><input type="range" min={120} max={800} step={20} value={s.maxChars} onChange={(e) => set({ maxChars: Number(e.target.value) })} /></Field>
-      <h3>{t('dialogs.twoTranslationsOnASlide')}</h3>
-      <Segmented label={t('dialogs.translationLayout')} value={s.secondLayout} onChange={(secondLayout) => set({ secondLayout })} options={[['rows', t('dialogs.oneAboveTheOther')], ['columns', t('dialogs.sideBySide')]]} />
+      <div className="tools"><button onClick={manage}>{t('library.manageTranslations')}</button><button onClick={look}><MonitorUp size={16} />{t('look.openBible')}</button></div>
     </>
   )
 }
 
-function Songs({ lib, save, set }: { lib: Library; save: (p: Partial<Library>) => void; set: Set }) {
-  const s = lib.settings
+function Songs({ lib, save, look }: { lib: Library; save: (p: Partial<Library>) => void; look: () => void }) {
   const books = useMemo(() => {
     const map = new Map<string, Song[]>()
     for (const x of lib.songs) map.set(x.book ?? '', [...(map.get(x.book ?? '') ?? []), x])
@@ -246,11 +299,7 @@ function Songs({ lib, save, set }: { lib: Library; save: (p: Partial<Library>) =
   }
   return (
     <>
-      <Field label={s.maxLines ? t('dialogs.songLinesPerSlideAt', { p0: s.maxLines }) : t('dialogs.songLinesPerSlideNo')}>
-        <input type="range" min={0} max={14} value={s.maxLines} onChange={(e) => set({ maxLines: Number(e.target.value) })} />
-      </Field>
-      <Check label={t('set.credits')} checked={s.songCredits} onChange={(songCredits) => set({ songCredits })} />
-      <Check label={t('set.songEnd')} checked={s.songEnd} onChange={(songEnd) => set({ songEnd })} />
+      <div className="tools"><button onClick={look}><MonitorUp size={16} />{t('look.openSongs')}</button></div>
       <h3>{t('set.songbooks')}</h3>
       <ul className="pick">
         {books.map((b) => (
@@ -273,9 +322,9 @@ function Songs({ lib, save, set }: { lib: Library; save: (p: Partial<Library>) =
 }
 
 /** Усе про екрани в одному місці: що куди виводити, вигляд для зали й вигляд для ведучих. */
-function Screens({ lib, save, set, live, show, setShow, openOutputs }: {
+function Screens({ lib, save, set, live, show, setShow, openOutputs, addImages, translations }: {
   lib: Library; save: (p: Partial<Library>) => void; set: Set; live: LiveState
-  show: 'screens' | 'stage'; setShow: (s: 'screens' | 'stage') => void; openOutputs: () => void
+  show: ScreenSection; setShow: (s: ScreenSection) => void; openOutputs: () => void; addImages: () => Promise<MediaItem[]>; translations: TranslationInfo[]
 }) {
   const s = lib.settings
   return (
@@ -284,8 +333,11 @@ function Screens({ lib, save, set, live, show, setShow, openOutputs }: {
         <button onClick={openOutputs}><AppWindow size={16} />{t('set.manageScreens')}</button>
         <Check label={t('set.restoreOutputs')} checked={s.restoreOutputs} onChange={(restoreOutputs) => set({ restoreOutputs })} />
       </div>
-      <Segmented label={t('main.screens')} value={show} onChange={setShow} options={[['screens', t('set.mainScreen')], ['stage', t('set.stage')]]} />
-      {show === 'screens' ? <MainScreen lib={lib} save={save} set={set} /> : <StageEditor value={s.stage} live={live} onChange={(stage) => set({ stage })} />}
+      <Segmented label={t('main.screens')} value={show} onChange={setShow} options={[['screens', t('look.songs')], ['screenBible', t('look.bible')], ['stage', t('set.stage')], ['screenCommon', t('look.common')]]} />
+      {show === 'screens' && <SongLook lib={lib} save={save} set={set} addImages={addImages} />}
+      {show === 'screenBible' && <BibleLook lib={lib} save={save} set={set} addImages={addImages} translations={translations} />}
+      {show === 'stage' && <StageEditor value={s.stage} live={live} onChange={(stage) => set({ stage })} />}
+      {show === 'screenCommon' && <CommonLook lib={lib} set={set} />}
     </>
   )
 }

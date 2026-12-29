@@ -231,6 +231,8 @@ export interface Settings {
   refColor: string
   showTranslation: boolean
   verseNumbers: boolean
+  /** Номер і тоді, коли на слайді один вірш */
+  verseNumberSingle: boolean
   /** Назва й автор на першому слайді пісні */
   songCredits: boolean
   /** Три зірочки після останнього рядка пісні */

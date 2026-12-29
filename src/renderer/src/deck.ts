@@ -99,9 +99,9 @@ function bibleSlides(lib: Library, open: BibleOpen, chapter: Chapter, main: Tran
   const place = (ref: string, name = ''): string => [settings.showReference && ref, settings.showTranslation && name].filter(Boolean).join(' · ')
   const range = open.together && from !== null
   const parts = chapter.verses
-    .map((text, i) => ({ verse: i + 1, text, second: chapter.second[i]?.text ?? '' }))
+    .map((text, i) => ({ verse: i + 1, text, second: chapter.second[i]?.text ?? '', secondVerse: chapter.second[i]?.verse }))
     .filter((v) => v.text && (!range || (v.verse >= from && v.verse <= (to ?? from))))
-  const pages = versePages(parts, settings.maxChars, !!range, settings.verseNumbers)
+  const pages = versePages(parts, settings.maxChars, !!range, settings.verseNumbers, settings.verseNumberSingle)
   return pages.map((p) => {
     const part = pages.filter((x) => x.from === p.from && x.to === p.to)
     const at = part.indexOf(p)

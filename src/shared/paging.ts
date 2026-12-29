@@ -33,6 +33,8 @@ export interface VersePart {
   verse: number
   text: string
   second: string
+  /** Номер у другому перекладі, коли там інша нумерація */
+  secondVerse?: number
 }
 
 export interface VersePage {
@@ -43,7 +45,7 @@ export interface VersePage {
 }
 
 /** Вірші → сторінки. together: сусідні вірші складаються разом, доки вміщаються. */
-export function versePages(verses: VersePart[], maxChars: number, together: boolean, numbers = true): VersePage[] {
+export function versePages(verses: VersePart[], maxChars: number, together: boolean, numbers = true, single = false): VersePage[] {
   const pages: VersePage[] = []
   let joined = 0
   for (const v of verses) {
@@ -53,15 +55,15 @@ export function versePages(verses: VersePart[], maxChars: number, together: bool
     if (together && last && n === 1 && joined && joined + total <= maxChars) {
       last.to = v.verse
       last.text += numbers ? ` ${v.verse} ${v.text}` : ` ${v.text}`
-      if (v.second) last.second += numbers ? ` ${v.verse} ${v.second}` : ` ${v.second}`
+      if (v.second) last.second += numbers ? ` ${v.secondVerse ?? v.verse} ${v.second}` : ` ${v.second}`
       joined += total
       continue
     }
     const a = splitInto(v.text, n)
     const b = v.second ? splitInto(v.second, a.length) : []
     a.forEach((text, i) => {
-      const mark = together && numbers && i === 0 ? `${v.verse} ` : ''
-      pages.push({ from: v.verse, to: v.verse, text: mark + text, second: b[i] ? mark + b[i] : '' })
+      const mark = (n: number): string => ((together || single) && numbers && i === 0 ? `${n} ` : '')
+      pages.push({ from: v.verse, to: v.verse, text: mark(v.verse) + text, second: b[i] ? mark(v.secondVerse ?? v.verse) + b[i] : '' })
     })
     // Якщо другий переклад не поділився на стільки ж частин, залишок іде на останню.
     if (b.length > a.length) pages[pages.length - 1].second += ` ${b.slice(a.length).join(' ')}`
