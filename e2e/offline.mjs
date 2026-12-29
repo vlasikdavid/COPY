@@ -31,7 +31,8 @@ try {
     await choose(resolve(process.argv[2]))
     await page.getByRole('button', { name: 'Вибрати архів моделі' }).click()
   } else await page.getByRole('button', { name: 'Завантажити модель' }).click()
-  await page.getByText('Модель установлено').waitFor({ timeout: 240_000 })
+  // 137 МБ із чужого сайту: у повільні години він віддає близько 300 КБ за секунду
+  await page.getByText('Модель установлено').waitFor({ timeout: 900_000 })
   console.log('✓ модель установлено')
   if (shots) await page.screenshot({ path: join(shots, 'offline-settings.png') })
   await section('Аудіо')
