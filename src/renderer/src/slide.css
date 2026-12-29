@@ -52,6 +52,7 @@
 }
 .content.rows .second, .content.columns .second { opacity: 0.86; }
 .content.rows .footer, .content.columns .footer { font-size: 3.2cqh; margin-top: 0.8cqh; }
+.footer.above, .content.rows .footer.above, .content.columns .footer.above { margin: 0 0 1.6cqh; }
 .el { position: absolute; overflow: hidden; }
 .el-text { position: absolute; inset: 0; display: flex; flex-direction: column; }
 .el img, .el video { width: 100%; height: 100%; display: block; }

@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { Bibles } from '../src/main/bibles'
 import { serve } from '../src/main/media'
 import { Store } from '../src/main/store'
-import { BOOKS, findBook, formatRef, parseBibleFile, parseRef } from '../src/shared/bible'
+import { BOOKS, findBook, formatRef, slideRef, parseBibleFile, parseRef } from '../src/shared/bible'
 import { normalize, parseSong, reflow } from '../src/shared/text'
 import { defaultTimer, formatTimer, nextOccurrence, pauseTimer, startTimer, timerValue } from '../src/shared/timer'
 
@@ -57,6 +57,8 @@ describe('посилання на Біблію', () => {
     expect(parseRef('Пс 23 1')).toEqual({ book: 18, chapter: 23, from: 1, to: 1 })
     expect(parseRef('благодать')).toBeNull()
     expect(formatRef(42, 3, 16, 18)).toBe('Івана 3:16–18')
+    expect((['full', 'short', 'verse'] as const).map((f) => slideRef(f, 42, 3, 16, 18, 'uk'))).toEqual(['Івана 3:16–18', 'Ів 3:16–18', '16–18'])
+    expect([slideRef('short', 42, 3, 16, 16, 'en'), slideRef('verse', 42, 3, 16, 16), slideRef('short', 42, 3, 16, 16, 'ru')]).toEqual(['John 3:16', '16', 'Иоанна 3:16'])
   })
 })
 

@@ -145,6 +145,18 @@ export function parseRef(input: string): BibleRef | null {
   return { book, chapter: Number(m[2]), from, to: from !== null && to !== null ? Math.max(from, to) : null }
 }
 
+/** Як писати місце на слайді: «Івана 3:16», «Ів 3:16» або лише «16». */
+export type RefFormat = 'full' | 'short' | 'verse'
+export function slideRef(format: RefFormat, book: number, chapter: number, from: number, to: number, lang?: string): string {
+  const full = formatRef(book, chapter, from, to, lang)
+  if (format === 'full') return full
+  const verses = full.slice(full.lastIndexOf(':') + 1)
+  if (format === 'verse') return verses
+  // Російських скорочень немає: там лишається повна назва.
+  const name = lang === 'en' ? EN_SHORT[book] : lang === 'ru' ? bookName(book, lang) : lang ? BOOKS[book]?.short : bookShort(book)
+  return `${name ?? '?'} ${chapter}:${verses}`
+}
+
 export function formatRef(book: number, chapter: number, from?: number | null, to?: number | null, lang?: string): string {
   const base = `${bookName(book, lang)} ${chapter}`
   if (!from) return base

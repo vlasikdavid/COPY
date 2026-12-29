@@ -222,6 +222,13 @@ export interface Settings {
   layout: SlideLayout
   stage: StageOptions
   showReference: boolean
+  /** Місце Писання над віршем чи під ним */
+  refPlace: 'top' | 'bottom'
+  refFormat: 'full' | 'short' | 'verse'
+  /** Висота шрифту, % екрана */
+  refSize: number
+  /** Порожньо: колір тексту слайда */
+  refColor: string
   showTranslation: boolean
   verseNumbers: boolean
   /** Назва й автор на першому слайді пісні */
@@ -282,6 +289,8 @@ export type Slide =
       footer: string
       theme: ResolvedTheme
       second?: { text: string; footer: string; layout: 'rows' | 'columns' }
+      /** Вигляд підпису. Без нього: дрібно під текстом */
+      ref?: { place: 'top' | 'bottom'; size: number; color: string }
     }
   | { type: 'canvas'; background: ResolvedBackground; elements: ResolvedElement[] }
   | { type: 'media'; file: string; mediaKind: 'image' | 'video'; name: string }

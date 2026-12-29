@@ -1,6 +1,7 @@
 import { AppWindow, AudioLines, BookOpen, Database, Download, FolderInput, FolderOpen, Keyboard, Mic, MonitorUp, Music, Plus, RotateCcw, SlidersHorizontal, Trash2, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { defaultSettings } from '../../shared/defaults'
+import { slideRef } from '../../shared/bible'
+import { defaultSettings, emptyLive } from '../../shared/defaults'
 import { getLang, t } from '../../shared/i18n'
 import { ACTIONS, assign, comboOf, customTargets, formatCombo, isReserved, isTarget, keysOf, resetAction, TARGETS, unassign, type ActionId, type TargetKind } from '../../shared/keys'
 import { detectLanguage } from '../../shared/language'
@@ -62,7 +63,7 @@ export function SettingsDialog({ lib, live, save, section, setSection, translati
         <div className="settings-body">
           {section === 'general' && <General s={s} set={set} fail={fail} />}
           {(section === 'screens' || section === 'stage') && <Screens lib={lib} save={save} set={set} live={live} show={section} setShow={setSection} openOutputs={openOutputs} />}
-          {section === 'bible' && <Bible s={s} set={set} translations={translations} manage={openTranslations} />}
+          {section === 'bible' && <Bible lib={lib} set={set} translations={translations} manage={openTranslations} />}
           {section === 'songs' && <Songs lib={lib} save={save} set={set} />}
           {section === 'speech' && <Speech s={s} set={set} fail={fail} />}
           {section === 'audio' && <Audio s={s} set={set} fail={fail} />}
@@ -177,8 +178,17 @@ function MainScreen({ lib, save, set }: { lib: Library; save: (p: Partial<Librar
   )
 }
 
-function Bible({ s, set, translations, manage }: { s: Settings; set: Set; translations: TranslationInfo[]; manage: () => void }) {
+function Bible({ lib, set, translations, manage }: { lib: Library; set: Set; translations: TranslationInfo[]; manage: () => void }) {
+  const s = lib.settings
   const name = (x: TranslationInfo): string => (getLang() === 'en' ? x.nameEn : x.name)
+  const current = translations.find((x) => x.id === s.translation)
+  const sample: LiveState = {
+    ...emptyLive, key: 'sample', layout: s.layout, transition: 'cut',
+    slide: {
+      type: 'text', text: t('ref.sample'), theme: themeFor(lib, null, s.bibleThemeId), ref: { place: s.refPlace, size: s.refSize, color: s.refColor },
+      footer: [s.showReference && slideRef(s.refFormat, 42, 3, 16, 16), s.showTranslation && current?.short].filter(Boolean).join(' · ')
+    }
+  }
   return (
     <>
       <h3>{t('set.visible')}</h3>
@@ -199,8 +209,20 @@ function Bible({ s, set, translations, manage }: { s: Settings; set: Set; transl
       <p className="hint">{t('set.visibleHint')}</p>
       <div className="tools"><button onClick={manage}>{t('library.manageTranslations')}</button></div>
       <h3>{t('dialogs.textOnScreen')}</h3>
+      <div className="thumb big ref-preview"><LiveView live={sample} sound={false} /></div>
       <Check label={t('set.reference')} checked={s.showReference} onChange={(showReference) => set({ showReference })} />
       <Check label={t('set.translationName')} checked={s.showTranslation} onChange={(showTranslation) => set({ showTranslation })} />
+      {(s.showReference || s.showTranslation) && (
+        <>
+          <Segmented label={t('ref.place')} value={s.refPlace} onChange={(refPlace) => set({ refPlace })} options={[['top', t('ref.top')], ['bottom', t('ref.bottom')]]} />
+          {s.showReference && <Segmented label={t('ref.format')} value={s.refFormat} onChange={(refFormat) => set({ refFormat })} options={(['full', 'short', 'verse'] as const).map((f) => [f, slideRef(f, 42, 3, 16, 16)])} />}
+          <Field label={t('ref.size', { p0: s.refSize })}><input type="range" min={2} max={12} step={0.5} value={s.refSize} onChange={(e) => set({ refSize: Number(e.target.value) })} /></Field>
+          <div className="columns">
+            <Check label={t('ref.color')} checked={!!s.refColor} onChange={(on) => set({ refColor: on ? '#f2b84b' : '' })} />
+            {s.refColor && <input type="color" aria-label={t('ref.color')} value={s.refColor} onChange={(e) => set({ refColor: e.target.value })} />}
+          </div>
+        </>
+      )}
       <Check label={t('set.verseNumbers')} checked={s.verseNumbers} onChange={(verseNumbers) => set({ verseNumbers })} />
       <Field label={t('dialogs.bibleCharactersPerSlideAt', { p0: s.maxChars })}><input type="range" min={120} max={800} step={20} value={s.maxChars} onChange={(e) => set({ maxChars: Number(e.target.value) })} /></Field>
       <h3>{t('dialogs.twoTranslationsOnASlide')}</h3>

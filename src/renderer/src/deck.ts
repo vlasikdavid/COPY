@@ -1,6 +1,6 @@
 import { defaultThemes } from '../../shared/defaults'
 import { t, type Key } from '../../shared/i18n'
-import { formatRef } from '../../shared/bible'
+import { formatRef, slideRef } from '../../shared/bible'
 import { splitLines, versePages } from '../../shared/paging'
 import { markEnd } from '../../shared/songtext'
 import { formatTimer } from '../../shared/timer'
@@ -115,10 +115,11 @@ function bibleSlides(lib: Library, open: BibleOpen, chapter: Chapter, main: Tran
       slide: {
         type: 'text' as const,
         text: p.text,
-        footer: place(formatRef(book, open.chapter, p.from, p.to, main?.lang), main?.short),
+        footer: place(slideRef(settings.refFormat, book, open.chapter, p.from, p.to, main?.lang), main?.short),
+        ref: { place: settings.refPlace, size: settings.refSize, color: settings.refColor },
         theme,
         ...(p.second && second
-          ? { second: { text: p.second, footer: place(formatRef(book, second.chapter, second.verse, secondTo, other?.lang), other?.short), layout: settings.secondLayout } }
+          ? { second: { text: p.second, footer: place(slideRef(settings.refFormat, book, second.chapter, second.verse, secondTo ?? second.verse, other?.lang), other?.short), layout: settings.secondLayout } }
           : {})
       }
     }

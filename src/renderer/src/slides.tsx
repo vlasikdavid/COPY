@@ -88,16 +88,20 @@ const fontFamily = (font: string): string => FONTS[font] ?? `"${font.replace(/["
 
 type TextSlide = Extract<Slide, { type: 'text' }>
 
-export function TextView({ text, footer, theme, second }: Omit<TextSlide, 'type'>) {
+export function TextView({ text, footer, theme, second, look }: Omit<TextSlide, 'type' | 'ref'> & { look?: TextSlide['ref'] }) {
   const box = useRef<HTMLDivElement>(null)
   const content = useRef<HTMLDivElement>(null)
   const fill = theme.fill ?? true
   const layout = useContext(LayoutContext)
-  useFit(box, content, fill ? null : theme.size, layout.maxSize, text.includes('\n'), [text, footer, theme, fill, second?.text, second?.footer, second?.layout, layout.margin, layout.maxSize, layout.lineHeight])
+  useFit(box, content, fill ? null : theme.size, layout.maxSize, text.includes('\n'), [text, footer, theme, fill, second?.text, second?.footer, second?.layout, look?.place, look?.size, layout.margin, layout.maxSize, layout.lineHeight])
+  const caption = (f: string): ReactNode => (
+    <div className={`footer ${look?.place === 'top' ? 'above' : ''}`} style={look && { fontSize: `${second ? look.size * 0.8 : look.size}cqh`, color: look.color || undefined, opacity: look.color ? 1 : undefined }}>{f}</div>
+  )
   const block = (t: string, f: string, extra = ''): ReactNode => (
     <div className={`block ${extra}`}>
+      {f && look?.place === 'top' && caption(f)}
       <div dir="auto" className="words" style={{ fontWeight: theme.weight ?? (theme.bold ? 700 : 450), textTransform: theme.uppercase ? 'uppercase' : 'none' }}>{t}</div>
-      {f && <div className="footer">{f}</div>}
+      {f && look?.place !== 'top' && caption(f)}
     </div>
   )
   return (
@@ -135,7 +139,7 @@ export function ElementView({ el, still, sound }: { el: ResolvedElement; still: 
 }
 
 function SlideBody({ slide, sound, still = false }: { slide: Slide; sound: boolean; still?: boolean }) {
-  if (slide.type === 'text') return <TextView {...slide} />
+  if (slide.type === 'text') return <TextView text={slide.text} footer={slide.footer} theme={slide.theme} second={slide.second} look={slide.ref} />
   if (slide.type === 'canvas') return <>{slide.elements.map((el) => <ElementView key={el.id} el={el} still={still} sound={sound} />)}</>
   return (
     <div className="bg full">
