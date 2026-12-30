@@ -557,6 +557,31 @@ await step('повний текст пісні розбивається сам',
   assert.equal(await page.locator('.slide').count(), 4)
 })
 
+await step('кожен слайд пісні заповнює екран, кнопка вмикає і вимикає', async () => {
+  await page.getByRole('button', { name: 'Нова пісня' }).click()
+  await page.getByLabel('Назва').fill('Нічка')
+  await page.locator('dialog textarea').fill('[Куплет 3]\nСповнені радістю до хліва побігли,\nДо ясел впали,\nСлаву Святому Новородженому Богу віддали!\n\n[Куплет 4]\nМи також серцем до ясел припадімо,\nХриста вітаймо!\nЙому Одному, Божому Святому,\nСлаву віддаймо')
+  await page.getByRole('button', { name: 'Зберегти' }).click()
+  await page.getByRole('heading', { name: 'Нічка' }).waitFor()
+  // Частка висоти слайда, яку займає текст
+  const filled = () => page.locator('.slide .slide-text').evaluateAll((all) => all.map((e) => e.querySelector('.content').getBoundingClientRect().height / e.getBoundingClientRect().height))
+  const button = page.getByRole('button', { name: 'На весь слайд' })
+  assert.equal(await button.getAttribute('aria-pressed'), 'true')
+  await page.waitForTimeout(400)
+  const full = await filled()
+  assert.ok(full.every((x) => x > 0.75), `слайди заповнено: ${full}`)
+  await shot(page, 'fit')
+  await button.click()
+  await page.waitForTimeout(400)
+  assert.ok((await filled())[1] < full[1] - 0.15, 'рядки цілі, літери менші')
+  await button.click()
+  await page.waitForTimeout(400)
+  assert.deepEqual(await filled(), full)
+  await page.getByRole('button', { name: 'Редагувати' }).click()
+  await page.getByRole('button', { name: 'Видалити', exact: true }).click()
+  await page.locator('dialog').waitFor({ state: 'detached' })
+})
+
 await step('приспів після кожного куплета одним натисканням', async () => {
   await page.getByRole('button', { name: 'Нова пісня' }).click()
   await page.getByLabel('Назва').fill('Пісня з приспівом')

@@ -264,6 +264,8 @@ export interface SlideLayout {
   /** Найбільший шрифт, % висоти */
   maxSize: number
   lineHeight: number
+  /** Не розривати рядки пісні, навіть якщо через це літери менші */
+  keepLines?: boolean
 }
 
 export interface Library {

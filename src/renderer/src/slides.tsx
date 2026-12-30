@@ -63,7 +63,7 @@ function useFit(box: RefObject<HTMLDivElement | null>, content: RefObject<HTMLDi
       c.classList.remove('whole')
       let size = largest(fixed ?? max)
       if (fixed === null && keepLines) {
-        // Рядки пісні краще не ламати, якщо через це текст не стає помітно меншим.
+        // Рядки лишаються цілими, доки текст не стає помітно меншим.
         c.classList.add('whole')
         const whole = largest(max)
         if (whole >= size * 0.7) size = whole
@@ -94,7 +94,7 @@ export function TextView({ text, footer, theme, second, look, numbers, number }:
   const content = useRef<HTMLDivElement>(null)
   const fill = theme.fill ?? true
   const layout = useContext(LayoutContext)
-  useFit(box, content, fill ? null : theme.size, layout.maxSize, text.includes('\n'), [text, footer, theme, fill, second?.text, second?.footer, second?.layout, look?.place, look?.size, number?.size, number?.font, layout.margin, layout.maxSize, layout.lineHeight])
+  useFit(box, content, fill ? null : theme.size, layout.maxSize, !!layout.keepLines && text.includes('\n'), [text, footer, theme, fill, second?.text, second?.footer, second?.layout, look?.place, look?.size, number?.size, number?.font, layout.margin, layout.maxSize, layout.lineHeight, layout.keepLines])
   const caption = (f: string): ReactNode => (
     <div className={`footer ${look?.place === 'top' ? 'above' : ''}`} style={look && { fontSize: `${second ? look.size * 0.8 : look.size}cqh`, color: look.color || undefined, opacity: look.color ? 1 : undefined }}>{f}</div>
   )

@@ -251,6 +251,7 @@ function CommonLook({ lib, set }: { lib: Library; set: Set }) {
       <Field label={t('set.maxSize', { p0: s.layout.maxSize })}><input type="range" min={6} max={40} value={s.layout.maxSize} onChange={(e) => layout({ maxSize: Number(e.target.value) })} /></Field>
       <Field label={t('set.margin', { p0: s.layout.margin })}><input type="range" min={1} max={15} step={0.5} value={s.layout.margin} onChange={(e) => layout({ margin: Number(e.target.value) })} /></Field>
       <Field label={t('set.lineHeight', { p0: s.layout.lineHeight })}><input type="range" min={1} max={1.8} step={0.02} value={s.layout.lineHeight} onChange={(e) => layout({ lineHeight: Number(e.target.value) })} /></Field>
+      <Check label={t('set.keepLines')} checked={!!s.layout.keepLines} onChange={(keepLines) => layout({ keepLines })} />
       <h3>{t('set.idle')}</h3>
       <select
         aria-label={t('set.idle')} value={s.idleMediaId ? `m:${s.idleMediaId}` : (s.idleThemeId ?? '')}

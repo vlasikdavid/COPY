@@ -1,5 +1,5 @@
 import { setLang, t } from '../../shared/i18n'
-import { AlarmClock, BookOpen, Circle, Download, Image, ListMusic, Megaphone, MonitorUp, Music, Palette, Pencil, Plus, Presentation, Search, Settings as Gear, Square, Trash2, X } from 'lucide-react'
+import { AlarmClock, BookOpen, Circle, Download, Image, ListMusic, Maximize, Megaphone, MonitorUp, Music, Palette, Pencil, Plus, Presentation, Search, Settings as Gear, Square, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { BibleOpen, CustomDeck, HistoryItem, ImportResult, ImportScan, Library, LiveState, MediaItem, OutputsState, PlanItem, Slide, Song, TranslationInfo, UpdateState } from '../../shared/types'
@@ -668,6 +668,13 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
 
   const isOut = outputs.windowOpen || outputs.displays.some((d) => d.role === 'main')
   const song = open?.kind === 'song' ? lib.songs.find((s) => s.id === open.songId) : undefined
+  /** Усі слайди пісні на весь екран. Повторне натискання лишає рядки цілими. */
+  const songTheme = lib.themes.find((x) => x.id === song?.themeId) ?? lib.themes.find((x) => x.id === lib.settings.songThemeId) ?? lib.themes[0]
+  const filled = (songTheme.fill ?? true) && !lib.settings.layout.keepLines
+  const fitSong = (): void => save({
+    settings: { ...lib.settings, layout: { ...lib.settings.layout, keepLines: filled } },
+    ...(songTheme.fill === false && !filled ? { themes: lib.themes.map((x) => (x.id === songTheme.id ? { ...x, fill: true } : x)) } : {})
+  })
   const pickedKey = deck?.slides[pickedAt()]?.key
   const props = { lib, save, open, setOpen, fail }
   const close = (): void => setDialog(null)
@@ -711,6 +718,7 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
           <>
             <header className="deck-head">
               <div><h1>{deck.title}</h1><p>{deck.subtitle}</p></div>
+              {song && <button className="toggle" aria-pressed={filled} title={t('fit.hint')} onClick={fitSong}><Maximize size={16} />{t('fit.button')}</button>}
               {song && <button onClick={() => setDialog({ kind: 'song', song })}><Pencil size={16} />{t('main.edit')}</button>}
               {open?.kind === 'bible' && open.from !== null && (open.to ?? open.from) > open.from && (
                 <Segmented
