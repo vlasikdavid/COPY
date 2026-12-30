@@ -593,6 +593,22 @@ await step('текст пісні з фото і вставленого скри
   await page.locator('dialog').waitFor({ state: 'detached' })
 })
 
+await step('фото пісні з тінню, акордами й назвами частин', async () => {
+  const text = page.locator('dialog textarea')
+  for (const [name, start] of [['song-chords.png', '[Куплет 1]\nБлагодать Твоя безмежна, Отче мій,'], ['song-shadow.jpg', '[Куплет 1]\nТи моя скеля і моя опора,']]) {
+    await page.getByRole('button', { name: 'Нова пісня' }).click()
+    await pick(app, [fileURLToPath(new URL(`fixtures/${name}`, import.meta.url))])
+    await page.getByRole('button', { name: 'Текст із фото' }).click()
+    await page.getByText('Звірте текст із фото').waitFor({ timeout: 40_000 })
+    const got = await text.inputValue()
+    assert.ok(got.startsWith(start), got)
+    assert.deepEqual(got.match(/\[.+\]/g), ['[Куплет 1]', '[Приспів]', '[Куплет 2]', '[Приспів]', '[Брідж]'], got)
+    await shot(page, name.replace(/\..*/, ''))
+    await page.keyboard.press('Escape')
+    await page.locator('dialog').waitFor({ state: 'detached' })
+  }
+})
+
 await step('запис звуку: файл правильної тривалості', async () => {
   const rec = join(dir, 'записи')
   mkdirSync(rec)

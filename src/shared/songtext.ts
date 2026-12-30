@@ -1,12 +1,14 @@
 import { normalize } from './text'
 
 const WORDS: [RegExp, string][] = [
-  [/^(?:куплет|вірш|стих|verse|couplet)$/, 'Куплет'],
-  [/^(?:приспів|пріспів|припев|рефрен|chorus|refrain)$/, 'Приспів'],
-  [/^(?:перед ?приспів|передприспів|предприпев|pre ?chorus)$/, 'Передприспів'],
-  [/^(?:міст|місток|бридж|bridge)$/, 'Міст'],
-  [/^(?:вступ|intro)$/, 'Вступ'],
-  [/^(?:закінчення|кінцівка|кода|ending|outro|coda|tag)$/, 'Закінчення']
+  [/^(?:куплет|купл|вірш|стих|verse|couplet)$/, 'Куплет'],
+  [/^(?:приспів|пріспів|прспів|припев|рефрен|хор|chorus|refrain|hook)$/, 'Приспів'],
+  [/^(?:перед ?приспів|пере приспів|пре ?приспів|пред ?приспів|пред ?припев|pre ?chorus)$/, 'Передприспів'],
+  [/^(?:міст|місток|мост)$/, 'Міст'],
+  [/^(?:брідж|бридж|брідх|bridge)$/, 'Брідж'],
+  [/^(?:вступ|інтро|интро|вступление|intro)$/, 'Вступ'],
+  [/^(?:закінчення|кінцівка|кінець|кода|тег|аутро|концовка|ending|outro|coda|tag)$/, 'Закінчення'],
+  [/^(?:програш|пройгриш|інструментал|інтерлюдія|проигрыш|instrumental|interlude|solo)$/, 'Програш']
 ]
 
 interface Mark {
@@ -27,13 +29,55 @@ function mark(line: string): Mark | null {
   const name = WORDS.find(([re]) => re.test(m[2]))?.[1]
   return name ? { name, n: m[1] ?? m[3] ?? '', rest: colon?.[2] ?? '' } : null
 }
+/** Чи це рядок із самою назвою частини пісні: «Приспів», «[Bridge]», «Куплет 2:» */
+export const isPartName = (line: string): boolean => mark(line)?.rest === ''
+
+const KNOWN = ['куплет', 'приспів', 'передприспів', 'брідж', 'бридж', 'припев', 'вступ', 'закінчення', 'програш', 'verse', 'chorus', 'bridge', 'intro', 'outro']
+
+/** Скільки літер треба змінити, вставити або прибрати */
+function distance(a: string, b: string): number {
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i)
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i]
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1))
+    row = next
+  }
+  return row[b.length]
+}
+
+/**
+ * Назва частини, прочитана з фото з помилкою: «Прислів», «Куплет1», «ІБріджі|» замість «[Брідж]».
+ * Дужки розпізнавач читає як «І», «|», «!» чи «1», тоді дозволяємо дві зайві літери. Звичайні слова лишає як є.
+ */
+export function fixPartName(line: string): string {
+  // «[Куплет 1]» → «(Куплет 11»: остання одиниця насправді дужка
+  const open = /^[^\p{L}\d]+(\p{L}+) (\d)1$/u.exec(line.trim())
+  if (open && isPartName(open[1])) return `${open[1]} ${open[2]}`
+  if (isPartName(line)) return line
+  const text = line.trim()
+  const m = /^((?:[ІI|l]?[^\p{L}\d]+)?)(\p{L}{4,14})[\s|!.:]*(\d{0,2})[іІ]?([^\p{L}\d]*)$/u.exec(text)
+  if (!m) return line
+  const bracket = m[1] !== '' || /^[ІIЇl]\p{Lu}|[|!)\]}]$/u.test(text)
+  const word = m[2].toLowerCase()
+  const best = KNOWN.map((k) => [distance(word, k), k] as const).sort((a, b) => a[0] - b[0])[0]
+  // Закінчення іншого відмінка («приспіву») не є опискою.
+  if (best[0] > (bracket ? 2 : 1) || (!bracket && best[0] > 0 && word.startsWith(best[1]) && !/[іil]$/.test(word))) return line
+  const number = bracket ? m[3].replace(/^(\d)1$/, '$1') : m[3]
+  return `${best[1][0].toUpperCase()}${best[1].slice(1)}${number ? ` ${number}` : ''}`
+}
 const normalizeHead = (s: string): string => s.toLowerCase().replace(/[.()[\]]/g, ' ').replace(/\s*-\s*/g, ' ').replace(/\s+/g, ' ').trim()
+
+/** Різниця до 3% літер */
+function nearlySame(a: string, b: string): boolean {
+  const limit = Math.floor(Math.min(a.length, b.length) * 0.03)
+  return limit > 0 && Math.abs(a.length - b.length) <= limit && distance(a, b) <= limit
+}
 
 /**
  * Повний текст пісні → формат редактора: [Мітка] і порожній рядок між слайдами.
  * Приспів, що повторюється, лишається тільки міткою без тексту: слайди беруться з першого разу.
  */
-export function structureSong(raw: string): string {
+export function structureSong(raw: string, fromPhoto = false): string {
   const blocks: { name: string; n: string; lines: string[]; marked: boolean }[] = []
   let current: (typeof blocks)[number] | null = null
   for (const line of raw.replace(/^\uFEFF/, '').replace(/\r\n?|\u2028|\v/g, '\n').split('\n')) {
@@ -57,7 +101,16 @@ export function structureSong(raw: string): string {
     current.lines.push(text)
   }
   if (!blocks.length) return ''
-  const body = (b: (typeof blocks)[number]): string => normalize(b.lines.join(' '))
+  const full = (b: (typeof blocks)[number]): string => normalize(b.lines.join(' '))
+  // З фото той самий приспів щоразу читається трохи інакше: кілька літер різниці не роблять його новим.
+  const bodies: string[] = []
+  const body = (b: (typeof blocks)[number]): string => {
+    const x = full(b)
+    if (!fromPhoto) return x
+    const known = bodies.find((y) => y === x || nearlySame(x, y))
+    if (known === undefined) bodies.push(x)
+    return known ?? x
+  }
   // Однаковий блок без мітки, який трапляється кілька разів, це приспів.
   for (const b of blocks) if (!b.name && blocks.filter((x) => body(x) === body(b)).length > 1) b.name = 'Приспів'
   const several = blocks.length > 1

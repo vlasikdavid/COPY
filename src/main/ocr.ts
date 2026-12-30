@@ -1,8 +1,8 @@
 import type { Worker } from 'tesseract.js'
-import { songFromLines, type OcrLine } from '../shared/ocr'
+import { mergeReadings, songFromLines, type OcrLine } from '../shared/ocr'
 
 const IDLE_MS = 60_000
-/** Нижче цього текст, імовірно, не український: пробуємо англійську. */
+/** Нижче цього текст, імовірно, не український: беремо англійське прочитання цілком. */
 const POOR = 75
 
 /** Розпізнає текст на зображенні на цьому комп'ютері: мовні дані лежать у програмі, інтернет не потрібен. */
@@ -33,10 +33,8 @@ export class Ocr {
     clearTimeout(this.idle)
     try {
       const buffer = Buffer.from(image)
-      const uk = await this.lines('ukr', buffer)
-      if (uk.confidence >= POOR) return songFromLines(uk.lines)
-      const en = await this.lines('eng', buffer)
-      return songFromLines((en.confidence > uk.confidence ? en : uk).lines)
+      const [uk, en] = await Promise.all([this.lines('ukr', buffer), this.lines('eng', buffer)])
+      return songFromLines(uk.confidence < POOR && en.confidence > uk.confidence ? en.lines : mergeReadings(uk.lines, en.lines))
     } finally {
       this.idle = setTimeout(() => void this.close(), IDLE_MS)
     }

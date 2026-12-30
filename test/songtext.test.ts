@@ -15,7 +15,7 @@ describe('пісня з повного тексту', () => {
     expect(labels(structureSong('а а\nб б\n\nслава\nслава\n\nв в\n\nслава\nслава'))).toEqual(['Куплет 1', 'Приспів', 'Куплет 2', 'Приспів'])
   })
   it('без порожніх рядків, але з мітками', () => {
-    expect(labels(structureSong('Verse 1\nline a\nChorus (x2)\nline b\nVerse 2\nline c\nBridge\nline d'))).toEqual(['Куплет 1', 'Приспів', 'Куплет 2', 'Міст'])
+    expect(labels(structureSong('Verse 1\nline a\nChorus (x2)\nline b\nVerse 2\nline c\nBridge\nline d'))).toEqual(['Куплет 1', 'Приспів', 'Куплет 2', 'Брідж'])
   })
   it('номери на початку куплетів і текст після мітки', () => {
     expect(structureSong('1. О, як радісно\nжити\n\nПриспів: Слава Йому\n\n2. Другий куплет')).toBe('[Куплет 1]\nО, як радісно\nжити\n\n[Приспів]\nСлава Йому\n\n[Куплет 2]\nДругий куплет')

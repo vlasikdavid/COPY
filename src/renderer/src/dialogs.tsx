@@ -55,7 +55,7 @@ export function SongDialog({ song, start, lib, onSave, onDelete, onClose }: {
           empty++
           continue
         }
-        setDraft((d) => ({ ...d, title: d.title.trim() ? d.title : title || text.split('\n').find((x) => x && !/^\[/.test(x))!.replace(/[\s,;:–—-]+$/, ''), text: structureSong([d.text.trim(), text].filter(Boolean).join('\n\n')) }))
+        setDraft((d) => ({ ...d, title: d.title.trim() ? d.title : title || text.split('\n').find((x) => x && !/^\[/.test(x))!.replace(/[\s,;:–—-]+$/, ''), text: structureSong([d.text.trim(), text].filter(Boolean).join('\n\n'), true) }))
       }
       setPhotoNote(empty ? { text: t('photo.empty', { p0: empty }), bad: true } : { text: t('photo.check'), bad: false })
     } catch (e) {
