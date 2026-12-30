@@ -8,6 +8,11 @@ on:
         type: choice
         options: [обидві, mac, windows]
         default: обидві
+      windows:
+        description: Вид машини Windows. Якщо одна черга стоїть, візьміть іншу
+        type: choice
+        options: [windows-latest, windows-2022, windows-2025]
+        default: windows-latest
       release:
         description: Опублікувати як нову версію, про яку дізнаються встановлені програми
         type: boolean
@@ -75,7 +80,7 @@ jobs:
       - run: scripts/check-mac.sh dist/*-x64.dmg
   windows:
     if: inputs.system != 'mac'
-    runs-on: windows-latest
+    runs-on: ${{ inputs.windows || 'windows-latest' }}
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
