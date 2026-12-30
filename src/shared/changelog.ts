@@ -16,11 +16,13 @@ export const CHANGELOG: Release[] = [
     changes: {
       uk: [
         'Номер вірша може мати свій розмір, шрифт і колір: Налаштування → Екрани → «Біблія на екрані».',
-        'У вікні пісні одна кнопка ставить приспів після кожного куплета.'
+        'У вікні пісні одна кнопка ставить приспів після кожного куплета.',
+        'Нова пісня потрапляє у відкритий пісенник і сама отримує наступний номер. Пісенник можна вибрати або створити у вікні пісні.'
       ],
       en: [
         'The verse number can have its own size, font and colour: Settings → Screens → “Bible on screen”.',
-        'One button in the song window puts the chorus after every verse.'
+        'One button in the song window puts the chorus after every verse.',
+        'A new song goes into the open songbook and gets the next number by itself. You can choose or create a songbook in the song window.'
       ]
     }
   },

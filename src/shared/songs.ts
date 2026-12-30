@@ -3,6 +3,13 @@ import type { ImportedSong, Song } from './types'
 
 const firstLine = (text: string): string => normalize(text.split('\n').find((l) => l.trim() && !/^\s*\[.+\]\s*$/.test(l)) ?? '')
 
+/** Наступний номер у пісеннику: на один більший за найбільший. Без пісенника номера немає. */
+export function nextNumber(songs: Song[], book: string | undefined, except?: string): string | undefined {
+  if (!book) return undefined
+  const last = songs.reduce((max, s) => (s.book === book && s.id !== except && /^\d+/.test(s.number ?? '') ? Math.max(max, parseInt(s.number!, 10)) : max), 0)
+  return String(last + 1)
+}
+
 /**
  * Дубль: та сама назва й той самий номер. Якщо в одної з пісень номера немає (додана вручну),
  * порівнюємо назву й перший рядок: однакова назва буває в різних пісень.

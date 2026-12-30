@@ -135,7 +135,7 @@ export function PlanTab({ lib, save, open, setOpen, planId, editText, editTimer,
   )
 }
 
-export function SongsTab({ lib, open, setOpen, editSong, importFrom, presentation }: Props & { presentation: () => void; editSong: (s: Song | null) => void; importFrom: ImportFrom }) {
+export function SongsTab({ lib, open, setOpen, editSong, importFrom, presentation }: Props & { presentation: () => void; editSong: (s: Song | null, book?: string) => void; importFrom: ImportFrom }) {
   const [query, setQuery] = useState('')
   const [book, setBook] = useState('')
   const sorted = useMemo(
@@ -153,7 +153,7 @@ export function SongsTab({ lib, open, setOpen, editSong, importFrom, presentatio
     <>
       <input type="search" placeholder={t('library.searchSongsOrLyrics')} aria-label={t('library.searchSongs')} value={query} onChange={(e) => setQuery(e.target.value)} />
       <div className="tools">
-        <button onClick={() => editSong(null)}><Plus size={16} />{t('library.newSong')}</button>
+        <button onClick={() => editSong(null, book)}><Plus size={16} />{t('library.newSong')}</button>
         <button className="quiet" title={t('pres.hint')} onClick={presentation}><Presentation size={16} />{t('pres.import')}</button>
         <button className="quiet" title={t('library.visiobibleVbmSongbooksAZip')} onClick={() => importFrom('songs')}><FileUp size={16} />{t('library.import')}</button>
       </div>

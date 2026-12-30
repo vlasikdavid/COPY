@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest'
 import { Bibles } from '../src/main/bibles'
 import { migrate } from '../src/main/migrate'
 import { Store } from '../src/main/store'
-import { mergeSongs } from '../src/shared/songs'
+import { mergeSongs, nextNumber } from '../src/shared/songs'
+import type { Song } from '../src/shared/types'
 
 const root = (): string => mkdtempSync(join(tmpdir(), 'svitlo-m-'))
 const song = (title: string, number?: string, text = 'рядок'): any => ({ id: title + number, title, author: '', text, themeId: null, number })
@@ -96,4 +97,10 @@ it('злиття пісень без дублів за номером і наз�
   ], () => String(n++))
   expect(r.added.map((s) => [s.title, s.number])).toEqual([['О, як радісно', '101'], ['Інша', '100'], ['Моя без номера', '56']])
   expect(r.duplicates).toBe(3)
+})
+
+it('наступний номер у пісеннику', () => {
+  const inBook = (id: string, book?: string, number?: string): Song => ({ id, title: id, author: '', text: 'а', themeId: null, book, number })
+  const songs = [inBook('a', 'П', '9'), inBook('b', 'П', '10'), inBook('c', 'П', '12а'), inBook('d', 'Інший', '50'), inBook('e', 'П')]
+  expect([nextNumber(songs, 'П'), nextNumber(songs, 'Інший'), nextNumber(songs, 'Новий'), nextNumber(songs, undefined), nextNumber(songs, 'П', 'c')]).toEqual(['13', '51', '1', undefined, '11'])
 })

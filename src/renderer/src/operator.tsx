@@ -33,7 +33,7 @@ type DialogState =
   | { kind: 'news'; version: string; seen: string }
   | { kind: 'planTimer'; item: Extract<PlanItem, { kind: 'timer' }> | null }
   | { kind: 'translations' }
-  | { kind: 'song'; song: Song | null; start?: Pick<Song, 'title' | 'text'> }
+  | { kind: 'song'; song: Song | null; start?: Partial<Pick<Song, 'title' | 'text' | 'book'>> }
   | { kind: 'text'; item: Extract<PlanItem, { kind: 'text' }> | null }
 
 const tabs = (): [Tab, string, typeof Music][] => [
@@ -699,7 +699,7 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
         </div>
         <div className="tab-body" role="tabpanel">
           {tab === 'plan' && <PlanTab {...props} planId={planId} editText={(item) => setDialog({ kind: 'text', item })} editTimer={() => setDialog({ kind: 'planTimer', item: null })} addDeck={() => setDialog({ kind: 'deck', deck: newDeck(), toPlan: true })} addPictures={() => void addPictures(true)} editItem={editItem} />}
-          {tab === 'songs' && <SongsTab {...props} presentation={() => void importSlides()} importFrom={(f) => void importFrom(f)} editSong={(s) => setDialog({ kind: 'song', song: s })} />}
+          {tab === 'songs' && <SongsTab {...props} presentation={() => void importSlides()} importFrom={(f) => void importFrom(f)} editSong={(s, book) => setDialog({ kind: 'song', song: s, start: book ? { book } : undefined })} />}
           {tab === 'bible' && <BibleTab {...props} goLive={goLive} translations={visible} manage={() => setDialog({ kind: 'translations' })} />}
           {tab === 'decks' && <DecksTab {...props} addPictures={() => void addPictures(false)} edit={(deck) => setDialog({ kind: 'deck', deck: deck ?? newDeck() })} />}
           {tab === 'media' && <MediaTab {...props} />}

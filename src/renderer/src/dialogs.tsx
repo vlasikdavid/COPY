@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { EXPECTED } from '../../shared/catalog'
 import { whatsNew, type Release } from '../../shared/changelog'
 import { chorusAfterVerses, chorusChoices, looksLikeSong, structureSong } from '../../shared/songtext'
+import { nextNumber } from '../../shared/songs'
 import { parseSong } from '../../shared/text'
 import { pauseTimer, resetTimer, startTimer } from '../../shared/timer'
 import type { Alert, BibleStats, ImportResult, ImportScan, Library, License, LiveState, MediaItem, OutputRole, OutputsState, PlanItem, Song, Theme, Timer, TranslationInfo } from '../../shared/types'
@@ -20,14 +21,22 @@ type Update = (patch: Partial<LiveState>) => void
 export function SongDialog({ song, start, lib, onSave, onDelete, onClose }: {
   song: Song | null
   /** Початковий вміст нової пісні, наприклад із презентації */
-  start?: Pick<Song, 'title' | 'text'>
+  start?: Partial<Pick<Song, 'title' | 'text' | 'book'>>
   lib: Library
   onSave: (s: Song) => void
   onDelete: (s: Song) => void
   onClose: () => void
 }) {
-  const [draft, setDraft] = useState<Song>(song ?? { id: crypto.randomUUID(), title: '', author: '', text: '', themeId: null, ...start })
+  const [draft, setDraft] = useState<Song>(song ?? { id: crypto.randomUUID(), title: '', author: '', text: '', themeId: null, number: nextNumber(lib.songs, start?.book), ...start })
   const set = (p: Partial<Song>): void => setDraft((d) => ({ ...d, ...p }))
+  const books = useMemo(() => [...new Set(lib.songs.flatMap((s) => (s.book ? [s.book] : [])))].sort((a, b) => a.localeCompare(b)), [lib.songs])
+  const [newBook, setNewBook] = useState(false)
+  const setBook = (book: string | undefined): void => {
+    // Номер, який вписав оператор, не чіпаємо; підставлений або номер зі старого пісенника замінюємо.
+    const own = draft.number && draft.number !== nextNumber(lib.songs, draft.book, draft.id) && draft.number !== song?.number
+    set({ book, ...(own ? {} : { number: song && book === song.book ? song.number : nextNumber(lib.songs, book, draft.id) }) })
+  }
+  const taken = draft.book && draft.number ? lib.songs.find((s) => s.id !== draft.id && s.book === draft.book && s.number === draft.number) : undefined
   const [photos, setPhotos] = useState<string[]>([])
   const [reading, setReading] = useState<[done: number, all: number] | null>(null)
   const [photoNote, setPhotoNote] = useState<{ text: string; bad: boolean } | null>(null)
@@ -87,12 +96,20 @@ export function SongDialog({ song, start, lib, onSave, onDelete, onClose }: {
         <>
           {song && <button className="danger" onClick={async () => (await window.svitlo.confirm(t('dialogs.deleteTheSong', { p0: song.title }), t('main.delete'))) && onDelete(song)}>{t('main.delete')}</button>}
           <button className="end" onClick={close}>{t('dialogs.cancel')}</button>
-          <button className="primary" disabled={!ready} onClick={() => onSave({ ...draft, title: draft.title.trim() })}>{t('dialogs.save')}</button>
+          <button className="primary" disabled={!ready} onClick={() => onSave({ ...draft, title: draft.title.trim(), book: draft.book?.trim() || undefined })}>{t('dialogs.save')}</button>
         </>
       }
     >
       <div className="columns">
         <Field label={t('dialogs.title')}><input autoFocus value={draft.title} onChange={(e) => set({ title: e.target.value })} /></Field>
+        <Field label={t('song.book')}>
+          <select aria-label={t('song.book')} value={newBook ? '+' : (draft.book ?? '')} onChange={(e) => { const v = e.target.value; setNewBook(v === '+'); setBook(v === '+' ? undefined : v || undefined) }}>
+            <option value="">{t('song.noBook')}</option>
+            {books.map((b) => <option key={b} value={b}>{b}</option>)}
+            <option value="+">{t('song.newBook')}</option>
+          </select>
+        </Field>
+        {newBook && <Field label={t('song.newBookName')}><input autoFocus value={draft.book ?? ''} onChange={(e) => setBook(e.target.value || undefined)} /></Field>}
         <Field label={t('dialogs.number')}><input value={draft.number ?? ''} onChange={(e) => set({ number: e.target.value.trim() || undefined })} /></Field>
         <Field label={t('dialogs.author')}><input value={draft.author} onChange={(e) => set({ author: e.target.value })} /></Field>
         <Field label={t('dialogs.theme')}>
@@ -102,6 +119,7 @@ export function SongDialog({ song, start, lib, onSave, onDelete, onClose }: {
           </select>
         </Field>
       </div>
+      {taken && <p role="status" className="key-note">{t('song.numberTaken', { p0: draft.number, p1: taken.title })}</p>}
       <div className="tools">
         <button disabled={!!reading} onClick={pickPhotos}><Camera size={16} />{t('photo.button')}</button>
         <span className="hint">{reading ? t('photo.reading', { p0: reading[0] + 1, p1: reading[1] }) : t('photo.hint')}</span>
