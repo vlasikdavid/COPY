@@ -81,6 +81,88 @@ export function structureSong(raw: string): string {
     .join('\n\n')
 }
 
+interface SongBlock {
+  mark: string
+  text: string
+}
+/** Блоки тексту в редакторі. Мітка на окремому рядку перед блоком без мітки належить йому. */
+function blocksOf(text: string): SongBlock[] {
+  const out: SongBlock[] = []
+  for (const raw of text.replace(/\r\n?/g, '\n').split(/\n[ \t]*\n+/)) {
+    const lines = raw.split('\n').map((l) => l.trim()).filter(Boolean)
+    if (!lines.length) continue
+    const mark = /^\[(.+)\]$/.exec(lines[0])?.[1].trim() ?? ''
+    const body = (mark ? lines.slice(1) : lines).join('\n')
+    const last = out.at(-1)
+    if (!mark && last?.mark && !last.text) last.text = body
+    else out.push({ mark, text: body })
+  }
+  return out
+}
+const isChorus = (label: string): boolean => /^(приспів|пріспів|припев|chorus|refrain)/i.test(label)
+const isVerse = (label: string): boolean => /^(куплет|вірш|стих|verse|\d)/i.test(label)
+const isPreChorus = (label: string): boolean => /^(перед|пред|pre)/i.test(label)
+
+/** Із чого можна вибрати приспів: різні блоки пісні. guess: той, що схожий на приспів. */
+export function chorusChoices(text: string): { options: string[]; guess: string } {
+  const blocks = blocksOf(text).filter((b) => b.text)
+  const options = blocks.map((b) => b.text).filter((x, i, all) => all.findIndex((y) => normalize(y) === normalize(x)) === i)
+  return { options, guess: blocks.find((b) => isChorus(b.mark))?.text ?? options[1] ?? '' }
+}
+
+/**
+ * Ставить приспів після кожного куплета. Текст приспіву записано один раз, далі йде сама мітка.
+ * chorus: текст блоку, який співають як приспів. Міст, вступ і закінчення лишаються без нього.
+ */
+export function chorusAfterVerses(text: string, chorus: string): string {
+  const same = (x: string): boolean => normalize(x) === normalize(chorus)
+  const blocks = blocksOf(text)
+  const at = blocks.findIndex((b) => b.text && same(b.text))
+  if (at < 0) return text
+  const own = isChorus(blocks[at].mark)
+  const taken = new Set(blocks.map((b) => b.mark))
+  const free = (name: string, from: number): string => {
+    let n = from
+    while (taken.has(n ? `${name} ${n}` : name)) n = n ? n + 1 : 2
+    const label = n ? `${name} ${n}` : name
+    taken.add(label)
+    return label
+  }
+  const label = own ? blocks[at].mark : free('Приспів', 0)
+  type Part = { label: string; texts: string[] } | 'chorus'
+  const parts: Part[] = []
+  const chorusTexts = [blocks[at].text]
+  let open: string[] | null = null
+  blocks.forEach((b, i) => {
+    if (i === at || (b.text && same(b.text)) || (own && b.mark === label && !b.text)) {
+      parts.push('chorus')
+      // Приспів на кілька слайдів: блоки без мітки після нього належать йому.
+      open = i === at && own ? chorusTexts : null
+    } else if (!b.mark && open) open.push(b.text)
+    else {
+      const texts = b.text ? [b.text] : []
+      parts.push({ label: b.mark || free('Куплет', 1), texts })
+      open = b.mark ? texts : null
+    }
+  })
+  const out: Part[] = []
+  parts.forEach((p, i) => {
+    out.push(p)
+    const next = parts[i + 1]
+    if (p === 'chorus' || next === 'chorus') return
+    const before = parts[i - 1]
+    const ready = isVerse(p.label) ? !(next && isPreChorus(next.label)) : isPreChorus(p.label) && before && before !== 'chorus' && isVerse(before.label)
+    if (ready) out.push('chorus')
+  })
+  let written = false
+  return out.map((p) => {
+    if (p !== 'chorus') return [`[${p.label}]`, p.texts.join('\n\n')].filter(Boolean).join('\n')
+    if (written) return `[${label}]`
+    written = true
+    return `[${label}]\n${chorusTexts.join('\n\n')}`
+  }).join('\n\n')
+}
+
 /** Три зірочки після останнього рядка: видно, що пісня закінчилася. Уже наявні не повторює. */
 export const markEnd = (text: string): string => (/(?:[*＊✱]\s*){3}$/.test(text) ? text : `${text}\n* * *`)
 

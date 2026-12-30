@@ -396,3 +396,5 @@ progress { width: 240px; accent-color: var(--accent); vertical-align: middle; }
 .news details { display: grid; gap: 14px; }
 .news summary { cursor: pointer; min-height: 32px; color: var(--muted); }
 .news details section { margin-bottom: 14px; }
+.chorus-tools label { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--muted); }
+.chorus-tools select { max-width: 320px; color: var(--text); }

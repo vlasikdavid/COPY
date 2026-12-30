@@ -570,6 +570,8 @@ export const en: Record<Key, string> = {
   'style.shadowColour': 'Shadow colour',
   'image.add': 'Add picture',
   'editor.fromMedia': 'From media',
+  'song.chorusAfter': 'Chorus after every verse',
+  'song.chorusIs': 'Chorus:',
   'song.split': 'Split into slides',
   'song.splitHint': 'Paste the whole text: verses and choruses are recognised. A repeated chorus stays as a label without text.',
   'pres.import': 'Presentation',

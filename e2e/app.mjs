@@ -557,6 +557,19 @@ await step('повний текст пісні розбивається сам',
   assert.equal(await page.locator('.slide').count(), 4)
 })
 
+await step('приспів після кожного куплета одним натисканням', async () => {
+  await page.getByRole('button', { name: 'Нова пісня' }).click()
+  await page.getByLabel('Назва').fill('Пісня з приспівом')
+  const text = page.locator('dialog textarea')
+  await text.fill('Перший куплет\n\nДругий куплет\n\nСлава Йому')
+  await page.locator('.chorus-tools select').selectOption('Слава Йому')
+  await page.getByRole('button', { name: 'Приспів після кожного куплета' }).click()
+  assert.equal(await text.inputValue(), '[Куплет 1]\nПерший куплет\n\n[Приспів]\nСлава Йому\n\n[Куплет 2]\nДругий куплет\n\n[Приспів]')
+  await shot(page, 'chorus')
+  await page.getByRole('button', { name: 'Зберегти' }).click()
+  assert.equal(await page.locator('.slide').count(), 4)
+})
+
 await step('текст пісні з фото і вставленого скриншота', async () => {
   const fixture = (name) => fileURLToPath(new URL(`fixtures/${name}`, import.meta.url))
   const text = page.locator('dialog textarea')

@@ -1,9 +1,9 @@
 import { getLang, t } from '../../shared/i18n'
-import { Camera, Copy, FolderInput, ImagePlus, Monitor, Plus, SplitSquareVertical, Trash2 } from 'lucide-react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Camera, Copy, FolderInput, ImagePlus, Monitor, Plus, Repeat, SplitSquareVertical, Trash2 } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { EXPECTED } from '../../shared/catalog'
 import { whatsNew, type Release } from '../../shared/changelog'
-import { looksLikeSong, structureSong } from '../../shared/songtext'
+import { chorusAfterVerses, chorusChoices, looksLikeSong, structureSong } from '../../shared/songtext'
 import { parseSong } from '../../shared/text'
 import { pauseTimer, resetTimer, startTimer } from '../../shared/timer'
 import type { Alert, BibleStats, ImportResult, ImportScan, Library, License, LiveState, MediaItem, OutputRole, OutputsState, PlanItem, Song, Theme, Timer, TranslationInfo } from '../../shared/types'
@@ -72,6 +72,9 @@ export function SongDialog({ song, start, lib, onSave, onDelete, onClose }: {
     window.addEventListener('paste', paste)
     return () => window.removeEventListener('paste', paste)
   }, [])
+  const [picked, setPicked] = useState('')
+  const { options, guess } = useMemo(() => chorusChoices(draft.text), [draft.text])
+  const chorus = options.includes(picked) ? picked : guess
   const ready = !reading && draft.title.trim() !== '' && parseSong(draft.text).length > 0
   const dirty = JSON.stringify(draft) !== JSON.stringify(song) && (!!song || !!draft.title || !!draft.text)
   const close = async (): Promise<void> => { if (!dirty || (await window.svitlo.confirm(t('dialogs.closeWithoutSaving'), t('main.close')))) onClose() }
@@ -120,6 +123,16 @@ export function SongDialog({ song, start, lib, onSave, onDelete, onClose }: {
       {photos.length > 0 && <div className="song-photos">{photos.map((src, i) => <img key={i} src={src} alt={t('photo.source', { p0: i + 1 })} />)}</div>}
       </div>
       <div className="tools"><button disabled={!draft.text.trim()} onClick={() => set({ text: structureSong(draft.text) })}><SplitSquareVertical size={16} />{t('song.split')}</button><span className="hint">{t('song.splitHint')}</span></div>
+      {options.length > 1 && (
+        <div className="tools chorus-tools">
+          <button onClick={() => set({ text: chorusAfterVerses(draft.text, chorus) })}><Repeat size={16} />{t('song.chorusAfter')}</button>
+          <label>{t('song.chorusIs')}
+            <select value={chorus} onChange={(e) => setPicked(e.target.value)}>
+              {options.map((x) => <option key={x} value={x}>{x.split('\n')[0]}</option>)}
+            </select>
+          </label>
+        </div>
+      )}
       <p className="hint">{t('dialogs.anEmptyLineStartsA', { p0: parseSong(draft.text).length })}</p>
     </Modal>
   )

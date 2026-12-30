@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { structureSong } from '../src/shared/songtext'
+import { chorusAfterVerses, chorusChoices, structureSong } from '../src/shared/songtext'
 import { parseSong } from '../src/shared/text'
 
 const labels = (s: string): string[] => parseSong(s).map((x) => x.label)
@@ -30,5 +30,28 @@ describe('пісня з повного тексту', () => {
   it('готовий результат не змінюється повторно', () => {
     const once = structureSong('Куплет\nа\n\nПриспів\nб\n\nКуплет\nв\n\nПриспів\nб')
     expect(structureSong(once)).toBe(once)
+  })
+})
+
+describe('приспів після кожного куплета', () => {
+  const add = (text: string): string => chorusAfterVerses(text, chorusChoices(text).guess)
+  it('приспів, записаний один раз, стає після кожного куплета', () => {
+    const out = add('[Куплет 1]\nа\n\n[Приспів]\nслава\n\n[Куплет 2]\nб\n\n[Куплет 3]\nв')
+    expect(out).toBe('[Куплет 1]\nа\n\n[Приспів]\nслава\n\n[Куплет 2]\nб\n\n[Приспів]\n\n[Куплет 3]\nв\n\n[Приспів]')
+    expect(parseSong(out).map((x) => x.text)).toEqual(['а', 'слава', 'б', 'слава', 'в', 'слава'])
+    expect(add(out)).toBe(out)
+  })
+  it('приспів у кінці переходить після першого куплета', () => {
+    expect(labels(add('[Куплет 1]\nа\n\n[Куплет 2]\nб\n\n[Приспів]\nслава'))).toEqual(['Куплет 1', 'Приспів', 'Куплет 2', 'Приспів'])
+  })
+  it('без міток: приспів вибирає оператор', () => {
+    const text = 'а\n\nслава\n\nб\n\nв'
+    expect(chorusChoices(text)).toEqual({ options: ['а', 'слава', 'б', 'в'], guess: 'слава' })
+    expect(labels(add(text))).toEqual(['Куплет 1', 'Приспів', 'Куплет 2', 'Приспів', 'Куплет 3', 'Приспів'])
+    expect(parseSong(chorusAfterVerses(text, 'в')).map((x) => x.text)).toEqual(['а', 'в', 'слава', 'в', 'б', 'в'])
+  })
+  it('міст і закінчення без приспіву, передприспів перед ним, довгі частини цілі', () => {
+    const text = '[Куплет 1]\nа\n\nа2\n\n[Передприспів]\nп\n\n[Приспів]\nс\n\nс2\n\n[Куплет 2]\nб\n\n[Передприспів]\n\n[Міст]\nм\n\n[Закінчення]\nк'
+    expect(parseSong(add(text)).map((x) => x.text)).toEqual(['а', 'а2', 'п', 'с', 'с2', 'б', 'п', 'с', 'с2', 'м', 'к'])
   })
 })
