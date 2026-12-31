@@ -1298,6 +1298,9 @@ await step('повторний запуск відкриває вікно, як�
 })
 
 await app.close()
+// Інакше відкриті з'єднання тримають процес, і перевірка в GitHub чекає до ліміту
+aiServer.closeAllConnections()
+aiServer.close()
 speechServer.close()
 assert.deepEqual(problems, [], 'помилки в консолі')
 console.log('Усе гаразд')
