@@ -1,7 +1,8 @@
 import { getLang, t } from '../../shared/i18n'
-import { Camera, Copy, FolderInput, ImagePlus, Monitor, Plus, Repeat, SplitSquareVertical, Trash2 } from 'lucide-react'
+import { Camera, Copy, FolderInput, ImagePlus, Monitor, Plus, Repeat, Sparkles, SplitSquareVertical, Trash2, Undo2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { EXPECTED } from '../../shared/catalog'
+import { lostWords } from '../../shared/ai'
 import { whatsNew, type Release } from '../../shared/changelog'
 import { chorusAfterVerses, chorusChoices, looksLikeSong, structureSong } from '../../shared/songtext'
 import { nextNumber } from '../../shared/songs'
@@ -40,24 +41,67 @@ export function SongDialog({ song, start, lib, onSave, onDelete, onClose }: {
   const [photos, setPhotos] = useState<string[]>([])
   const [reading, setReading] = useState<[done: number, all: number] | null>(null)
   const [photoNote, setPhotoNote] = useState<{ text: string; bad: boolean } | null>(null)
+  const [ai, setAi] = useState(false)
+  useEffect(() => void window.svitlo.aiState().then((s) => setAi(s.hasKey && lib.settings.aiSongs)), [lib.settings.aiSongs])
+  const [tidying, setTidying] = useState(false)
+  /** Текст до впорядкування: ШІ може помилитися, тоді оператор повертає свій */
+  const [undo, setUndo] = useState<Song | null>(null)
+  const reason = (e: unknown): string => (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (\w*Error: )?/, '')
+  const unsure = (words: string[]): string => (words.length ? ` ${t('ai.unsure', { p0: words.slice(0, 12).join(', ') })}` : '')
+  const firstLine = (text: string): string => text.split('\n').find((x) => x && !/^\[/.test(x))?.replace(/[\s,;:–—-]+$/, '') ?? ''
+  const tidy = async (): Promise<void> => {
+    const before = draft
+    setTidying(true)
+    setPhotoNote(null)
+    try {
+      const r = await window.svitlo.aiTidySong(before.text)
+      if (!r.text) return setPhotoNote({ text: t('ai.noSong'), bad: true })
+      const lost = lostWords(before.text, r.text)
+      setUndo(before)
+      setDraft((d) => ({ ...d, title: d.title.trim() || r.title || firstLine(r.text), author: d.author || r.author, text: structureSong(r.text) }))
+      setPhotoNote({ text: `${t('ai.tidied')}${lost.length ? ` ${t('ai.lost', { p0: lost.slice(0, 12).join(', ') })}` : ''}${unsure(r.unsure)}`, bad: false })
+    } catch (e) {
+      setPhotoNote({ text: reason(e), bad: true })
+    } finally {
+      setTidying(false)
+    }
+  }
   /** Текст із кожного фото додається в кінець: довга пісня часто займає кілька скриншотів. */
   const readPhotos = async (blobs: Blob[]): Promise<void> => {
-    if (!blobs.length || reading) return
+    if (!blobs.length || busy) return
     setPhotoNote(null)
+    setUndo(null)
     let empty = 0
     try {
+      const ready: Awaited<ReturnType<typeof preparePhoto>>[] = []
       for (const [i, blob] of blobs.entries()) {
         setReading([i, blobs.length])
-        const { image, preview } = await preparePhoto(blob)
-        setPhotos((l) => [...l, preview])
+        const p = await preparePhoto(blob)
+        ready.push(p)
+        setPhotos((l) => [...l, p.preview])
+      }
+      let failed = ''
+      if (ai) {
+        try {
+          const r = await window.svitlo.aiReadSong(ready.map((p) => p.photo))
+          if (!r.text) return setPhotoNote({ text: t('ai.noSong'), bad: true })
+          setDraft((d) => ({ ...d, title: d.title.trim() ? d.title : r.title || firstLine(r.text), author: d.author || r.author, text: structureSong([d.text.trim(), r.text].filter(Boolean).join('\n\n'), true) }))
+          return setPhotoNote({ text: `${t('photo.check')}${unsure(r.unsure)}`, bad: false })
+        } catch (e) {
+          // Без ШІ пісню все одно прочитає сам комп'ютер.
+          failed = `${reason(e)} ${t('ai.readLocally')} `
+        }
+      }
+      for (const [i, { image }] of ready.entries()) {
+        setReading([i, blobs.length])
         const { title, text } = await window.svitlo.readPhoto(image)
         if (!text) {
           empty++
           continue
         }
-        setDraft((d) => ({ ...d, title: d.title.trim() ? d.title : title || text.split('\n').find((x) => x && !/^\[/.test(x))!.replace(/[\s,;:–—-]+$/, ''), text: structureSong([d.text.trim(), text].filter(Boolean).join('\n\n'), true) }))
+        setDraft((d) => ({ ...d, title: d.title.trim() ? d.title : title || firstLine(text), text: structureSong([d.text.trim(), text].filter(Boolean).join('\n\n'), true) }))
       }
-      setPhotoNote(empty ? { text: t('photo.empty', { p0: empty }), bad: true } : { text: t('photo.check'), bad: false })
+      setPhotoNote(empty ? { text: failed + t('photo.empty', { p0: empty }), bad: true } : { text: failed + t('photo.check'), bad: !!failed })
     } catch (e) {
       setPhotoNote({ text: (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), bad: true })
     } finally {
@@ -84,7 +128,8 @@ export function SongDialog({ song, start, lib, onSave, onDelete, onClose }: {
   const [picked, setPicked] = useState('')
   const { options, guess } = useMemo(() => chorusChoices(draft.text), [draft.text])
   const chorus = options.includes(picked) ? picked : guess
-  const ready = !reading && draft.title.trim() !== '' && parseSong(draft.text).length > 0
+  const busy = !!reading || tidying
+  const ready = !busy && draft.title.trim() !== '' && parseSong(draft.text).length > 0
   const dirty = JSON.stringify(draft) !== JSON.stringify(song) && (!!song || !!draft.title || !!draft.text)
   const close = async (): Promise<void> => { if (!dirty || (await window.svitlo.confirm(t('dialogs.closeWithoutSaving'), t('main.close')))) onClose() }
   return (
@@ -121,8 +166,8 @@ export function SongDialog({ song, start, lib, onSave, onDelete, onClose }: {
       </div>
       {taken && <p role="status" className="key-note">{t('song.numberTaken', { p0: draft.number, p1: taken.title })}</p>}
       <div className="tools">
-        <button disabled={!!reading} onClick={pickPhotos}><Camera size={16} />{t('photo.button')}</button>
-        <span className="hint">{reading ? t('photo.reading', { p0: reading[0] + 1, p1: reading[1] }) : t('photo.hint')}</span>
+        <button disabled={busy} onClick={pickPhotos}><Camera size={16} />{t('photo.button')}</button>
+        <span className="hint">{reading ? t('photo.reading', { p0: reading[0] + 1, p1: reading[1] }) : t(ai ? 'ai.photoHint' : 'photo.hint')}</span>
       </div>
       {photoNote && <p role="status" className={photoNote.bad ? 'speech-error' : 'key-note'}>{photoNote.text}</p>}
       <div className={photos.length ? 'with-photos' : undefined}>
@@ -140,7 +185,14 @@ export function SongDialog({ song, start, lib, onSave, onDelete, onClose }: {
       </Field>
       {photos.length > 0 && <div className="song-photos">{photos.map((src, i) => <img key={i} src={src} alt={t('photo.source', { p0: i + 1 })} />)}</div>}
       </div>
-      <div className="tools"><button disabled={!draft.text.trim()} onClick={() => set({ text: structureSong(draft.text) })}><SplitSquareVertical size={16} />{t('song.split')}</button><span className="hint">{t('song.splitHint')}</span></div>
+      {ai && (
+        <div className="tools">
+          <button disabled={busy || !draft.text.trim()} onClick={() => void tidy()}><Sparkles size={16} />{t('ai.tidy')}</button>
+          {undo && <button onClick={() => { setDraft(undo); setUndo(null); setPhotoNote(null) }}><Undo2 size={16} />{t('ai.undo')}</button>}
+          <span className="hint">{t(tidying ? 'ai.working' : 'ai.tidyHint')}</span>
+        </div>
+      )}
+      <div className="tools"><button disabled={busy || !draft.text.trim()} onClick={() => set({ text: structureSong(draft.text) })}><SplitSquareVertical size={16} />{t('song.split')}</button><span className="hint">{t('song.splitHint')}</span></div>
       {options.length > 1 && (
         <div className="tools chorus-tools">
           <button onClick={() => set({ text: chorusAfterVerses(draft.text, chorus) })}><Repeat size={16} />{t('song.chorusAfter')}</button>

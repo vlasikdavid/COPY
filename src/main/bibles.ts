@@ -231,6 +231,34 @@ export class Bibles {
     return out.sort((a, b) => b.to - b.from - (a.to - a.from) || b.score - a.score)
   }
 
+  /**
+   * Місце, яке назвав ШІ за нумерацією KJV, у вибраному перекладі. Текст завжди з файлу перекладу.
+   * Якщо в ньому цієї книги немає, беремо перший переклад, де вона є. null: такого місця не існує.
+   */
+  async placed(preferred: string, p: { book: number; chapter: number; from: number; to: number }, score: number): Promise<QuoteMatch | null> {
+    for (const id of [preferred, ...(await this.list()).map((x) => x.id).filter((x) => x !== preferred)]) {
+      const found = await this.placedIn(id, p, score)
+      if (found) return found
+    }
+    return null
+  }
+
+  private async placedIn(id: string, p: { book: number; chapter: number; from: number; to: number }, score: number): Promise<QuoteMatch | null> {
+    const kjv = (await this.get('kjv')).books
+    const file = await this.get(id)
+    const own = (await this.list()).find((x) => x.id === id)!
+    const verses: Place[] = []
+    for (let v = p.from; v <= p.to; v++) {
+      if (!kjv[p.book]?.[p.chapter - 1]?.[v - 1]) continue
+      const at = id === 'kjv' ? { chapter: p.chapter, verse: v } : mapPlace(kjv, file.books, p.book, { chapter: p.chapter, verse: v })
+      if (at && (!verses.length || (at.chapter === verses[0].chapter && at.verse === verses.at(-1)!.verse + 1))) verses.push(at)
+    }
+    if (!verses.length) return null
+    const { chapter, verse: from } = verses[0]
+    const to = verses.at(-1)!.verse
+    return { translation: id, short: own.short, book: p.book, chapter, from, to, text: file.books[p.book][chapter - 1].slice(from - 1, to).join(' '), found: [own.short], score, ai: true }
+  }
+
   /** Готує пошук цитат, щоб перша фраза проповіді не чекала. */
   async warmQuotes(): Promise<void> {
     for (const t of await this.list()) await this.quoteIndex(t.id)

@@ -25,4 +25,15 @@ export class HeardSongs {
     }
     return [...best.values()].slice(0, SHOWN)
   }
+
+  /** Пісні, хоч трохи схожі на почуте, разом зі схожим куплетом. */
+  async near(songs: Song[], text: string, limit: number): Promise<{ song: Song; block: string }[]> {
+    const { blocks, index } = this.get(songs)
+    const out = new Map<string, { song: Song; block: string }>()
+    for (const h of (await index).near(text, limit * 3)) {
+      const song = songs[h.book]
+      if (!out.has(song.id)) out.set(song.id, { song, block: blocks[h.book][h.verse - 1] })
+    }
+    return [...out.values()].slice(0, limit)
+  }
 }

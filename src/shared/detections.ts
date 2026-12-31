@@ -21,6 +21,8 @@ export interface Detection {
   at: number
   /** З проміжного тексту: ще може змінитися */
   provisional: boolean
+  /** Підказав ШІ за змістом */
+  ai?: boolean
 }
 
 const MAX = 12
@@ -76,7 +78,7 @@ export class DetectionBoard {
       )
       const item: Detection = near
         ? { ...near, from: Math.min(near.from!, q.from), to: Math.max(near.to!, q.to), found: [...new Set([...near.found, ...q.found])], confidence: Math.max(near.confidence, q.score), at: now, text: '' }
-        : { id: String(++this.n), kind: 'quote', book: q.book, chapter: q.chapter, from: q.from, to: q.to, confidence: q.score, translation: q.translation, short: q.short, found: q.found, text: q.text, at: now, provisional: false }
+        : { id: String(++this.n), kind: 'quote', book: q.book, chapter: q.chapter, from: q.from, to: q.to, confidence: q.score, translation: q.translation, short: q.short, found: q.found, text: q.text, at: now, provisional: false, ai: q.ai }
       this.mark(item, now)
       this.put(item)
       changed = true

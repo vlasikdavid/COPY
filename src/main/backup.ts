@@ -8,7 +8,7 @@ import { writeSafe } from './files'
 
 const MARK = 'svitlo.json'
 
-/** Усе, крім медіафайлів і ключа Deepgram. */
+/** Усе, крім медіафайлів і ключів. */
 export async function writeBackup(path: string, data: Library, bibles: string): Promise<void> {
   const files: Record<string, Uint8Array> = {
     [MARK]: strToU8(JSON.stringify({ format: 1, at: new Date().toISOString() })),

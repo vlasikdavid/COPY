@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DatabaseSync } from 'node:sqlite'
 import { _electron } from 'playwright-core'
+import { createServer } from 'node:http'
 import { WebSocketServer } from 'ws'
 import { strToU8, zipSync } from 'fflate'
 
@@ -25,10 +26,28 @@ speechServer.on('connection', (ws) => {
 })
 const say = (transcript, is_final = true) => speaker.send(JSON.stringify({ type: 'Results', is_final, channel: { alternatives: [{ transcript }] } }))
 
+// Заміна сервісу ШІ: повертає те, що скаже тест, і запам'ятовує запити.
+const aiCalls = []
+let aiReply = {}
+let aiStatus = 200
+const aiServer = createServer((req, res) => {
+  let body = ''
+  req.on('data', (d) => (body += d)).on('end', () => {
+    const send = (code, x) => res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(x))
+    if ((req.headers['x-api-key'] ?? req.headers.authorization) !== (req.headers['x-api-key'] ? 'good-key' : 'Bearer good-key')) return send(401, { type: 'error', error: { type: 'authentication_error', message: 'x' } })
+    if (req.method === 'GET') return send(200, { id: 'm', type: 'model' })
+    if (aiStatus !== 200) return send(aiStatus, { type: 'error', error: { type: 'invalid_request_error', message: 'Your credit balance is too low' } })
+    const call = JSON.parse(body)
+    aiCalls.push(call)
+    send(200, { id: 'msg', type: 'message', role: 'assistant', model: call.model, stop_reason: 'end_turn', content: [{ type: 'thinking', thinking: '', signature: 'x' }, { type: 'text', text: JSON.stringify(aiReply) }], usage: { input_tokens: 100_000, output_tokens: 5000 } })
+  })
+})
+await new Promise((r) => aiServer.listen(0, '127.0.0.1', r))
+
 async function launch() {
   // APP: шлях до зібраної програми; без нього запускається out/
   const executablePath = process.env.APP
-  const env = { ...process.env, SVITLO_SPEECH_URL: `ws://127.0.0.1:${speechServer.address().port}` }
+  const env = { ...process.env, SVITLO_SPEECH_URL: `ws://127.0.0.1:${speechServer.address().port}`, SVITLO_AI_URL: `http://127.0.0.1:${aiServer.address().port}` }
   const args = [...(executablePath ? [] : ['.']), `--user-data-dir=${join(dir, 'data')}`, '--use-fake-device-for-media-stream']
   if (process.platform === 'linux') args.push('--no-sandbox')
   const app = await _electron.launch({ args, executablePath, env })
@@ -634,6 +653,61 @@ await step('фото пісні з тінню, акордами й назвам�
   }
 })
 
+await step('ШІ: ключ, пісня з фото, впорядкування, пошук за змістом', async () => {
+  const text = page.locator('dialog textarea')
+  await page.getByRole('button', { name: 'Налаштування', exact: true }).click()
+  await page.getByRole('button', { name: 'Штучний інтелект' }).click()
+  await page.getByLabel('Ключ Claude').fill('bad-key')
+  await page.getByRole('button', { name: 'Зберегти ключ' }).click()
+  await page.getByText('Claude не прийняв ключ').waitFor()
+  await page.getByLabel('Ключ Claude').fill('good-key')
+  await page.getByRole('button', { name: 'Зберегти ключ' }).click()
+  await page.getByText('Ключ додано').waitFor()
+  await shot(page, 'ai-settings')
+  await page.keyboard.press('Escape')
+  await page.locator('dialog').waitFor({ state: 'detached' })
+
+  await page.getByRole('button', { name: 'Нова пісня' }).click()
+  aiReply = { title: 'Скеля', author: '', unsure: ['опора'], parts: [{ kind: 'verse', number: 1, lines: ['Ти моя скеля', 'і моя опора'] }, { kind: 'chorus', number: null, lines: ['Слава Тобі'] }, { kind: 'verse', number: 2, lines: ['Ти моє світло'] }, { kind: 'chorus', number: null, lines: [] }] }
+  const song = '[Куплет 1]\nТи моя скеля\nі моя опора\n\n[Приспів]\nСлава Тобі\n\n[Куплет 2]\nТи моє світло\n\n[Приспів]'
+  await pick(app, ['song-chords.png', 'song-dark.png'].map((n) => fileURLToPath(new URL(`fixtures/${n}`, import.meta.url))))
+  await page.getByRole('button', { name: 'Текст із фото' }).click()
+  await page.getByText('ШІ не певен у словах: опора.').waitFor()
+  assert.equal(await text.inputValue(), song)
+  assert.equal(await page.getByLabel('Назва').inputValue(), 'Скеля')
+  assert.equal(aiCalls.length, 1)
+  assert.equal(aiCalls[0].messages[0].content.filter((c) => c.type === 'image').length, 2, 'обидва фото одним запитом')
+  await text.fill('Am C\nТи моя скеля і моя опора\nСлава Тобі дивний\nТи моє світло')
+  await page.getByRole('button', { name: 'Впорядкувати з ШІ' }).click()
+  await page.getByText('Цих слів більше немає в тексті: дивний.').waitFor()
+  assert.equal(await text.inputValue(), song)
+  await shot(page, 'ai-song')
+  await page.getByRole('button', { name: 'Повернути, як було' }).click()
+  assert.match(await text.inputValue(), /дивний/)
+
+  // Кошти закінчилися: пісню читає сам комп'ютер
+  aiStatus = 400
+  await text.fill('')
+  await pick(app, [fileURLToPath(new URL('fixtures/song-dark.png', import.meta.url))])
+  await page.getByRole('button', { name: 'Текст із фото' }).click()
+  await page.getByText(/закінчилися кошти.*прочитано без ШІ/).waitFor({ timeout: 40_000 })
+  assert.match(await text.inputValue(), /Боже великий, єдиний/)
+  aiStatus = 200
+  await page.getByRole('button', { name: 'Скасувати' }).click()
+  await page.locator('dialog').waitFor({ state: 'detached' })
+
+  // Псалом названо за нумерацією KJV, неможливе місце відкидається
+  await page.getByRole('tab', { name: 'Біблія' }).click()
+  await page.getByLabel('Пошук у Біблії').fill('бог веде як пастух')
+  aiReply = { verses: [{ book: 19, chapter: 23, from: 1, to: 2, sure: true }, { book: 43, chapter: 99, from: 1, to: 1, sure: true }] }
+  await page.getByRole('button', { name: 'Знайти за змістом (ШІ)' }).click()
+  await page.locator('.list li').getByText(/Псалми 2[23]:[12]/).waitFor()
+  assert.equal(await page.locator('.list li').count(), 1)
+  await shot(page, 'ai-search')
+  await page.getByLabel('Пошук у Біблії').fill('')
+  await page.getByRole('tab', { name: 'Пісні' }).click()
+})
+
 await step('запис звуку: файл правильної тривалості', async () => {
   const rec = join(dir, 'записи')
   mkdirSync(rec)
@@ -1080,6 +1154,14 @@ await step('слухання: посилання, цитати, режими, к
   await page.getByRole('button', { name: 'Зберегти ключ' }).click()
   await page.getByText('Ключ додано').waitFor()
   await shot(page, 'speech-settings')
+  await page.locator('nav').getByRole('button', { name: 'Штучний інтелект' }).click()
+  // Після перезапуску ключ лишається тільки там, де система вміє його шифрувати
+  await page.getByLabel('Ключ Claude').or(page.getByText('Ключ додано')).waitFor()
+  if (await page.getByLabel('Ключ Claude').count()) {
+    await page.getByLabel('Ключ Claude').fill('good-key')
+    await page.getByRole('button', { name: 'Зберегти ключ' }).click()
+    await page.getByText('Ключ додано').waitFor()
+  }
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: 'Слухати' }).click()
   await page.getByRole('button', { name: /Зупинити.*Слухаю/ }).waitFor()
@@ -1116,6 +1198,15 @@ await step('слухання: посилання, цитати, режими, к
   await card('1 Коринтян 11:29').waitFor({ state: 'detached' })
   await monitor.getByText('Вірш 16 про любов').waitFor()
   await shot(page, 'detections')
+
+  // ШІ впізнає переказане своїми словами; лише підказує
+  aiReply = { verses: [{ book: 42, chapter: 15, from: 20, to: 20, sure: true }], songs: [] }
+  say('батько побачив свого сина ще здалека і побіг йому назустріч та обійняв')
+  await card('Луки 15:20').getByText('підказав ШІ').waitFor({ timeout: 20_000 })
+  await monitor.getByText('Вірш 16 про любов').waitFor()
+  assert.match(aiCalls.at(-1).messages[0].content[0].text, /побіг йому назустріч/)
+  await shot(page, 'ai-listening')
+  aiReply = { verses: [], songs: [] }
 
   // Названий переклад: те саме місце, але іншим перекладом
   say('А в Куліша читаємо так')

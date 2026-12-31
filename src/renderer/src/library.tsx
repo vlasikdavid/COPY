@@ -1,5 +1,5 @@
 import { getLang, t } from '../../shared/i18n'
-import { AlarmClock, ChevronLeft, ChevronRight, FileUp, ImagePlus, LayoutList, LibraryBig as Library2, Pencil, Plus, Presentation, StickyNote, Trash2 } from 'lucide-react'
+import { AlarmClock, ChevronLeft, ChevronRight, FileUp, ImagePlus, LayoutList, LibraryBig as Library2, Pencil, Plus, Presentation, Sparkles, StickyNote, Trash2 } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { BOOKS, bookName, bookShort, formatRef, parseRef } from '../../shared/bible'
 import { lineOf, searchSongs, SHOWN } from '../../shared/search'
@@ -189,14 +189,33 @@ export function BibleTab({ lib, save, open, setOpen, fail, translations, manage,
   manage: () => void
 }) {
   const [query, setQuery] = useState('')
-  const [hits, setHits] = useState<BibleHit[] | null>(null)
+  const [hits, setHits] = useState<(BibleHit & { to?: number })[] | null>(null)
   const [history, setHistory] = useState(false)
   const translation = lib.settings.translation
   const ref = parseRef(query)
   const at = open?.kind === 'bible' ? open : null
+  const [ai, setAi] = useState(false)
+  /** Пошук за змістом: '' не питали, busy шукає, none нічого, інакше причина помилки */
+  const [meaning, setMeaning] = useState('')
+  useEffect(() => void window.svitlo.aiState().then((s) => setAi(s.hasKey && lib.settings.aiSearch)), [lib.settings, query === ''])
+  const asked = useRef('')
+  asked.current = `${translation}:${query}`
+  const byMeaning = (): void => {
+    const mine = asked.current
+    setMeaning('busy')
+    window.svitlo.aiFind(translation, query).then(
+      (l) => {
+        if (asked.current !== mine) return
+        setMeaning(l.length ? '' : 'none')
+        if (l.length) setHits(l.map((h) => ({ ...h, verse: h.from })))
+      },
+      (e: Error) => asked.current === mine && setMeaning(e.message.replace(/^Error invoking remote method '[^']+': (\w*Error: )?/, ''))
+    )
+  }
 
   useEffect(() => {
     setHits(null)
+    setMeaning('')
     if (ref || query.trim().length < 3) return
     let alive = true
     const t = setTimeout(() => {
@@ -215,7 +234,7 @@ export function BibleTab({ lib, save, open, setOpen, fail, translations, manage,
   const submit = (e: FormEvent): void => {
     e.preventDefault()
     const first = hits?.[0]
-    const target = ref ?? (first && { book: first.book, chapter: first.chapter, from: first.verse, to: first.verse })
+    const target = ref ?? (first && { book: first.book, chapter: first.chapter, from: first.verse, to: first.to ?? first.verse })
     if (!target) return
     const o: Open = {
       kind: 'bible', translation: ref ? translation : first!.translation, book: target.book, chapter: target.chapter, from: target.from, to: target.to,
@@ -233,6 +252,10 @@ export function BibleTab({ lib, save, open, setOpen, fail, translations, manage,
       {ref && (
         <button className="suggest" onClick={() => go(ref.book, ref.chapter, ref.from, ref.to)}>{t('library.open', { p0: formatRef(ref.book, ref.chapter, ref.from, ref.to) })}</button>
       )}
+      {ai && !ref && query.trim().length > 5 && (
+        <button className="suggest" disabled={meaning === 'busy'} onClick={byMeaning}><Sparkles size={16} />{t(meaning === 'busy' ? 'ai.working' : 'ai.find')}</button>
+      )}
+      {meaning && meaning !== 'busy' && <p role="status" className="hint">{meaning === 'none' ? t('ai.foundNone') : meaning}</p>}
       <div className="tools">
         <select
           aria-label={t('library.translation')}
@@ -262,8 +285,8 @@ export function BibleTab({ lib, save, open, setOpen, fail, translations, manage,
           <ul className="list">
             {hits.map((h) => (
               <li key={`${h.translation}:${h.book}:${h.chapter}:${h.verse}`}>
-                <button className="row" onClick={() => go(h.book, h.chapter, h.verse, h.verse, h.translation)}>
-                  <b>{formatRef(h.book, h.chapter, h.verse)} · {h.short}</b>
+                <button className="row" onClick={() => go(h.book, h.chapter, h.verse, h.to ?? h.verse, h.translation)}>
+                  <b>{formatRef(h.book, h.chapter, h.verse, h.to)} · {h.short}</b>
                   <small className="wrap">{h.text}</small>
                 </button>
               </li>

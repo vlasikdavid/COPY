@@ -96,6 +96,21 @@ export class QuoteIndex {
     return hits.filter((h) => h.score > top - 0.08)
   }
 
+  /** Приблизно схожі місця без порогу точності: з них вибирає ШІ. Одного спільного слова замало. */
+  near(text: string, limit: number): Verse[] {
+    const rough = new Map<number, { weight: number; n: number }>()
+    for (const w of new Set(stems(text))) {
+      const p = this.postings.get(w)
+      // У малій бібліотеці кожне слово «часте», тому поріг не менший за кілька пісень.
+      if (!p || p.length > Math.max(20, this.verses.length * COMMON)) continue
+      for (const i of p) {
+        const old = rough.get(i)
+        rough.set(i, { weight: (old?.weight ?? 0) + this.weight(w), n: (old?.n ?? 0) + 1 })
+      }
+    }
+    return [...rough].filter(([, x]) => x.n > 1).sort((a, b) => b[1].weight - a[1].weight).slice(0, limit).map(([i]) => this.verses[i])
+  }
+
   /**
    * Ковзне вікно: words це останні почуті слова, з яких fresh щойно додалися.
    * Перевіряються вікна, що закінчуються в новій частині, тож вірш може починатися будь-де.

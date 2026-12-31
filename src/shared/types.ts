@@ -1,3 +1,4 @@
+import type { AiQuality, AiState, SongDraft } from './ai'
 import type { KeyMap } from './keys'
 import type { NumberSpan } from './paging'
 import type { StageOptions } from './stage'
@@ -195,6 +196,11 @@ export interface Settings {
   quoteSuggest: boolean
   /** Пропонувати пісні за почутими словами */
   songSuggest: boolean
+  /** Штучний інтелект працює лише з власним ключем оператора. Кожна частина вимикається окремо */
+  aiSongs: boolean
+  aiSearch: boolean
+  aiListen: boolean
+  aiListenModel: AiQuality
   /** Слухати всі канали мікшера, а не лише перші два */
   allChannels: boolean
   /** Куди писати звук. Порожньо: ще не вибрано */
@@ -428,9 +434,19 @@ export interface QuoteMatch {
   /** Усі переклади, де знайдено це місце, від найкращого збігу */
   found: string[]
   score: number
+  /** Місце підказав ШІ за змістом */
+  ai?: boolean
 }
 
 /** Пісня, слова якої почуто */
+export interface AiHeard {
+  verses: QuoteMatch[]
+  songs: SongMatch[]
+  error?: string
+  /** false: помилка не мине сама (ключ, кошти) */
+  retry?: boolean
+}
+
 export interface SongMatch {
   songId: string
   /** Рядок, з якого показувати */
@@ -523,6 +539,15 @@ export interface SvitloApi {
   importPresentation(): Promise<Presentation | null>
   exportKeys(keys: KeyMap): Promise<string | null>
   importKeys(): Promise<KeyMap | null>
+  aiState(): Promise<AiState>
+  /** Перевіряє ключ і зберігає; порожній рядок видаляє */
+  setAiKey(key: string): Promise<{ stored: boolean }>
+  /** Пісня з кількох знімків JPEG */
+  aiReadSong(photos: ArrayBuffer[]): Promise<SongDraft>
+  aiTidySong(text: string): Promise<SongDraft>
+  /** Місця Писання за змістом */
+  aiFind(translation: string, query: string): Promise<QuoteMatch[]>
+  aiListen(translation: string, before: string, fresh: string): Promise<AiHeard>
   hasSpeechKey(): Promise<boolean>
   /** Порожній рядок видаляє ключ */
   setSpeechKey(key: string): Promise<{ stored: boolean }>

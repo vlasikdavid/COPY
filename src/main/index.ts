@@ -1,11 +1,11 @@
 import { onLangChange, setLang, t } from '../shared/i18n'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, protocol, safeStorage, session, shell, systemPreferences } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, protocol, session, shell, systemPreferences } from 'electron'
 import { isWanted, isWantedBook } from '../shared/catalog'
 import { defaultSettings, emptyLive } from '../shared/defaults'
-import type { BibleFile, ImportedSong, ImportResult, ImportScan, Library, LiveState, MediaItem, OutputRole, Presentation, ScannedBible, SpeechEvent, TranslationInfo } from '../shared/types'
+import type { AiHeard, BibleFile, ImportedSong, ImportResult, ImportScan, Library, LiveState, MediaItem, OutputRole, Presentation, ScannedBible, SpeechEvent, TranslationInfo } from '../shared/types'
 import { parseKeyFile, type KeyMap } from '../shared/keys'
 import { mergeSongs } from '../shared/songs'
 import { readBackup, restoreBibles, writeBackup } from './backup'
@@ -16,6 +16,8 @@ import { closeOwner, lockOwner, markInstance, ownerAnswers } from './instance'
 import { migrate } from './migrate'
 import { ObsServer } from './obs'
 import { Ocr } from './ocr'
+import { Ai, AiError } from './ai'
+import { KeyFile } from './key'
 import { Outputs } from './outputs'
 import { HeardSongs } from './heard-songs'
 import { readPresentation } from './import/presentation'
@@ -124,24 +126,10 @@ function start(): void {
     cb(permission === 'media' && wc === operator?.webContents && types.every((t) => t === 'audio'))
   })
 
-  // Ключ шифрує система (Keychain на Mac, DPAPI на Windows). Якщо шифрування немає, він живе лише до закриття.
-  const keyFile = join(userData, 'speech.key')
-  let speechKey: string | null = null
-  // Після оновлення macOS може спитати пароль до Keychain і зупинити програму до відповіді.
-  // Тому читаємо ключ лише тоді, коли він справді потрібен, а не до появи вікна.
-  let keyRead = false
-  const readKey = (): string | null => {
-    if (keyRead) return speechKey
-    keyRead = true
-    try {
-      if (existsSync(keyFile)) speechKey = safeStorage.decryptString(readFileSync(keyFile))
-    } catch (e) {
-      console.error('Не вдалося розшифрувати ключ', e)
-    }
-    return speechKey
-  }
+  const speechKey = new KeyFile(join(userData, 'speech.key'))
+  const aiKey = new KeyFile(join(userData, 'ai.key'))
   const say = (e: SpeechEvent): void => operator?.webContents.send('speech', e)
-  const online = new Speech(readKey, say, process.env.SVITLO_SPEECH_URL)
+  const online = new Speech(() => speechKey.get(), say, process.env.SVITLO_SPEECH_URL)
   const models = new OfflineModels(
     join(userData, 'vosk'),
     app.isPackaged ? join(process.resourcesPath, 'vosk') : join(app.getAppPath(), 'vendor/vosk', { darwin: 'mac', win32: 'win' }[process.platform as string] ?? 'linux'),
@@ -151,16 +139,34 @@ function start(): void {
   let speech: SpeechEngine = online
   const recorder = new Recorder()
   const heardSongs = new HeardSongs()
-  ipcMain.handle('speech:has-key', () => (keyRead ? !!speechKey : existsSync(keyFile)))
-  ipcMain.handle('speech:set-key', (_e, key: string) => {
-    keyRead = true
-    speechKey = String(key).trim() || null
-    if (speechKey && safeStorage.isEncryptionAvailable()) {
-      writeFileSync(keyFile, safeStorage.encryptString(speechKey), { mode: 0o600 })
-      return { stored: true }
+  ipcMain.handle('speech:has-key', () => speechKey.has())
+  ipcMain.handle('speech:set-key', (_e, key: string) => speechKey.set(key))
+
+  const ai = new Ai(() => aiKey.get(), join(userData, 'ai-spent.json'), process.env.SVITLO_AI_URL)
+  ipcMain.handle('ai:state', () => ({ hasKey: aiKey.has(), spent: ai.spent() }))
+  ipcMain.handle('ai:set-key', async (_e, raw: string) => {
+    const key = String(raw).trim()
+    // Неправильний ключ не зберігаємо: оператор дізнається одразу, а не на служінні.
+    if (key) await ai.check(key)
+    return aiKey.set(key)
+  })
+  ipcMain.handle('ai:read-song', (_e, photos: ArrayBuffer[]) => ai.readSong(photos.map((p) => new Uint8Array(p))))
+  ipcMain.handle('ai:tidy-song', (_e, text: string) => ai.tidySong(String(text)))
+  ipcMain.handle('ai:find', async (_e, translation: string, query: string) => {
+    const list = await Promise.all((await ai.find(String(query))).map((p) => bibles.placed(translation, p, p.sure ? 0.9 : 0.7)))
+    return list.filter((x, i) => x !== null && list.findIndex((y) => y?.book === x.book && y.chapter === x.chapter && y.from === x.from) === i)
+  })
+  ipcMain.handle('ai:listen', async (_e, translation: string, before: string, fresh: string): Promise<AiHeard> => {
+    try {
+      const near = await heardSongs.near(store.data.songs, `${before} ${fresh}`, 8)
+      const r = await ai.listen(store.data.settings.aiListenModel, before, fresh, near.map(({ song, block }) => ({ id: song.id, title: song.title, text: block })))
+      const verses = await Promise.all(r.places.map((p) => bibles.placed(translation, p, p.sure ? 0.9 : 0.7)))
+      const songs = r.songs.map((id) => ({ songId: id, line: near.find((x) => x.song.id === id)!.block.split('\n')[0], score: 0.8 }))
+      return { verses: verses.filter((x) => x !== null), songs }
+    } catch (e) {
+      // Слухання триває й без ШІ, тому причина йде відповіддю, а не помилкою.
+      return { verses: [], songs: [], error: e instanceof Error ? e.message : String(e), retry: !(e instanceof AiError) || e.retry }
     }
-    rmSync(keyFile, { force: true })
-    return { stored: false }
   })
   const allowMicrophone = async (): Promise<void> => {
     const fake = app.commandLine.hasSwitch('use-fake-device-for-media-stream')

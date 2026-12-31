@@ -1,7 +1,8 @@
-import { AppWindow, AudioLines, BookOpen, Database, Download, FolderInput, FolderOpen, Keyboard, Mic, MonitorUp, Music, Plus, RotateCcw, SlidersHorizontal, Trash2, X } from 'lucide-react'
+import { AppWindow, AudioLines, BookOpen, Database, Download, FolderInput, FolderOpen, Keyboard, Mic, MonitorUp, Music, Plus, RotateCcw, SlidersHorizontal, Sparkles, Trash2, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { slideRef } from '../../shared/bible'
 import { defaultSettings, emptyLive } from '../../shared/defaults'
+import type { AiState } from '../../shared/ai'
 import { getLang, t } from '../../shared/i18n'
 import { ACTIONS, assign, comboOf, customTargets, formatCombo, isReserved, isTarget, keysOf, resetAction, TARGETS, unassign, type ActionId, type TargetKind } from '../../shared/keys'
 import { detectLanguage } from '../../shared/language'
@@ -19,7 +20,7 @@ import { Check, Field, Modal, Segmented } from './ui'
 /** Вкладка «Екрани»: пісні на екрані, Біблія на екрані, екран ведучих, спільне */
 export type ScreenSection = 'screens' | 'screenBible' | 'stage' | 'screenCommon'
 const SCREENS: Section[] = ['screens', 'screenBible', 'stage', 'screenCommon']
-export type Section = ScreenSection | 'general' | 'bible' | 'songs' | 'speech' | 'audio' | 'keys' | 'data'
+export type Section = ScreenSection | 'general' | 'bible' | 'songs' | 'speech' | 'ai' | 'audio' | 'keys' | 'data'
 type Set = (p: Partial<Settings>) => void
 
 const MAC = navigator.userAgent.includes('Mac')
@@ -35,6 +36,7 @@ const sections = (): [Section, string, typeof Mic][] => [
   ['bible', t('main.bible'), BookOpen],
   ['songs', t('main.songs'), Music],
   ['speech', t('set.speech'), Mic],
+  ['ai', t('ai.title'), Sparkles],
   ['audio', t('set.audio'), AudioLines],
   ['keys', t('dialogs.tabKeys'), Keyboard],
   ['data', t('set.data'), Database]
@@ -72,6 +74,7 @@ export function SettingsDialog({ lib, live, save, section, setSection, translati
           {section === 'bible' && <Bible s={s} set={set} translations={translations} manage={openTranslations} look={() => setSection('screenBible')} />}
           {section === 'songs' && <Songs lib={lib} save={save} look={() => setSection('screens')} />}
           {section === 'speech' && <Speech s={s} set={set} fail={fail} />}
+          {section === 'ai' && <AiSettings s={s} set={set} fail={fail} />}
           {section === 'audio' && <Audio s={s} set={set} fail={fail} />}
           {section === 'keys' && <Keys lib={lib} set={set} fail={fail} />}
           {section === 'data' && <Data importFolder={importFolder} onRestored={onRestored} fail={fail} />}
@@ -435,6 +438,63 @@ function Audio({ s, set, fail }: { s: Settings; set: Set; fail: (e: unknown) => 
         <span className="path">{s.recordDir || t('audio.noFolder')}</span>
       </div>
       <p className="hint">{t('audio.hint')}</p>
+    </>
+  )
+}
+
+function AiSettings({ s, set, fail }: { s: Settings; set: Set; fail: (e: unknown) => void }) {
+  const [state, setState] = useState<AiState | null>(null)
+  const [key, setKey] = useState('')
+  const [note, setNote] = useState<{ text: string; bad: boolean } | null>(null)
+  const [checking, setChecking] = useState(false)
+  const refresh = (): void => void window.svitlo.aiState().then(setState, fail)
+  useEffect(() => {
+    refresh()
+    const id = setInterval(refresh, 5000)
+    return () => clearInterval(id)
+  }, [])
+  const store = async (value: string): Promise<void> => {
+    setChecking(true)
+    setNote(null)
+    try {
+      const { stored } = await window.svitlo.setAiKey(value)
+      setKey('')
+      if (value) setNote({ text: t(stored ? 'ai.keyWorks' : 'dialogs.thisSystemDoesNotSupport'), bad: false })
+      refresh()
+    } catch (e) {
+      setNote({ text: (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (\w*Error: )?/, ''), bad: true })
+    } finally {
+      setChecking(false)
+    }
+  }
+  return (
+    <>
+      <h3>{t('ai.key')}</h3>
+      {state?.hasKey ? (
+        <div className="tools"><span>{t('dialogs.keyAdded')}</span><button className="danger" onClick={() => void store('')}>{t('dialogs.deleteKey')}</button></div>
+      ) : (
+        <form className="tools" onSubmit={(e) => { e.preventDefault(); if (key.trim()) void store(key.trim()) }}>
+          <input type="password" aria-label={t('ai.key')} autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} />
+          <button className="primary" disabled={!key.trim() || checking}>{t(checking ? 'ai.checking' : 'dialogs.saveKey')}</button>
+        </form>
+      )}
+      {note && <p role="status" className={note.bad ? 'speech-error' : 'key-note'}>{note.text}</p>}
+      <p className="hint">{t('ai.keyHint')}</p>
+      <h3>{t('ai.where')}</h3>
+      <Check label={t('ai.songs')} checked={s.aiSongs} onChange={(aiSongs) => set({ aiSongs })} />
+      <Check label={t('ai.search')} checked={s.aiSearch} onChange={(aiSearch) => set({ aiSearch })} />
+      <Check label={t('ai.listen')} checked={s.aiListen} onChange={(aiListen) => set({ aiListen })} />
+      {s.aiListen && (
+        <>
+          <Segmented label={t('ai.quality')} value={s.aiListenModel} onChange={(aiListenModel) => set({ aiListenModel })} options={[['best', t('ai.best')], ['cheap', t('ai.cheap')]]} />
+          <p className="hint">{t(s.aiListenModel === 'best' ? 'ai.bestHint' : 'ai.cheapHint')}</p>
+        </>
+      )}
+      <h3>{t('ai.money')}</h3>
+      <p>{t('ai.spent', { p0: (state?.spent ?? 0).toFixed(2) })}</p>
+      <p className="hint">{t('ai.moneyHint')}</p>
+      <h3>{t('ai.privacy')}</h3>
+      <p className="hint">{t('ai.privacyHint')}</p>
     </>
   )
 }

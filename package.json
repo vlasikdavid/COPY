@@ -1,6 +1,6 @@
 {
   "name": "svitlo",
-  "version": "0.7.6",
+  "version": "0.8.0",
   "private": true,
   "description": "Програма для показу пісень, Біблії та медіа на служінні",
   "main": "out/main/index.js",
@@ -15,6 +15,7 @@
     "dist": "npm run vendor && npm run build && electron-builder --publish never"
   },
   "devDependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
     "@fontsource-variable/golos-text": "^5.3.1",
     "@fontsource-variable/literata": "^5.3.1",
     "@tesseract.js-data/eng": "^1.0.0",

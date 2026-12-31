@@ -1,12 +1,13 @@
 import { t } from '../../shared/i18n'
 import { Mic, MicOff, Settings as Gear } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { AI_LISTEN } from '../../shared/ai'
 import { bookName, formatRef } from '../../shared/bible'
 import { QUOTE_WINDOWS } from '../../shared/detect'
 import { DetectionBoard, type Detection } from '../../shared/detections'
 import { namedTranslation, ReferenceListener, voiceCommand, type Heard, type VoiceCommand } from '../../shared/spoken'
 import { REPEAT_MS } from '../../shared/detect'
-import type { Settings, SongMatch, SpeechEvent, TranslationInfo } from '../../shared/types'
+import type { QuoteMatch, Settings, SongMatch, SpeechEvent, TranslationInfo } from '../../shared/types'
 
 import { Segmented } from './ui'
 
@@ -107,8 +108,12 @@ export function useListening(settings: Settings, onAuto: (d: Detection) => void,
   const recent = useRef<string[]>([])
   /** Місця з попереднього проміжного тексту: показуємо лише ті, що повторилися двічі поспіль */
   const guesses = useRef<string[]>([])
+  const attempt = useRef(0)
   /** Пропозиції обробляються по черзі, хоча тексти віршів завантажуються асинхронно */
   const queue = useRef<Promise<void>>(Promise.resolve())
+  /** Почуте, про яке ШІ ще не питали, і те, що було перед ним */
+  const ai = useRef({ on: false, before: [] as string[], fresh: [] as string[], next: 0, busy: false })
+  const [aiNote, setAiNote] = useState('')
   const latest = useRef({ settings, onAuto, onCommand, singing, translations })
   latest.current = { settings, onAuto, onCommand, singing, translations }
 
@@ -137,6 +142,56 @@ export function useListening(settings: Settings, onAuto: (d: Detection) => void,
     const { settings: s, onAuto: auto } = latest.current
     // Автоматично йде лише назване місце з віршем, з остаточного тексту і без Safe Mode.
     if (result !== 'repeat' && item && !provisional && s.speechMode === 'auto' && !s.safeMode && h.from !== null && h.confidence >= s.speechConfidence) auto(item)
+  }, [])
+
+  const showQuotes = async (list: QuoteMatch[]): Promise<void> => {
+    if (!board.current.addQuotes(list, Date.now())) return
+    const best = board.current.items[0]
+    listener.current.setContext(best.book, best.chapter, best.to)
+    // Картку продовжено наступним віршем: текст треба зібрати заново.
+    for (const d of board.current.items) if (!d.text && d.translation) board.current.setText(d.id, (await textOf(d.translation, d)) ?? '')
+    setFound(board.current.items)
+  }
+  const showSongs = (all: SongMatch[]): void => {
+    const now = Date.now()
+    const list = all.filter((x) => now - (songSeen.current.get(x.songId) ?? -Infinity) >= REPEAT_MS)
+    if (!list.length) return
+    for (const x of list) songSeen.current.set(x.songId, now)
+    setSongs((old) => [...list, ...old.filter((o) => !list.some((x) => x.songId === o.songId))].slice(0, 8))
+  }
+
+  /** Питає ШІ про нове почуте. Швидкий пошук на комп'ютері працює незалежно від цього. */
+  const askAi = useCallback(async () => {
+    const a = ai.current
+    const { settings: s, singing: song } = latest.current
+    if (!a.on || a.busy || !s.aiListen || s.speechMode === 'off' || (song && s.holdDuringSong) || a.fresh.length < AI_LISTEN.minWords || Date.now() < a.next) return
+    const run = attempt.current
+    const fresh = a.fresh.slice(-AI_LISTEN.contextWords)
+    const before = a.before
+    a.before = [...a.before, ...a.fresh].slice(-AI_LISTEN.contextWords)
+    a.fresh = []
+    a.busy = true
+    a.next = Date.now() + AI_LISTEN.everyMs
+    try {
+      const r = await window.svitlo.aiListen(s.translation, before.join(' '), fresh.join(' '))
+      // Слухання вже зупинили або ввімкнули знову.
+      if (run !== attempt.current) return
+      setAiNote(r.error ?? '')
+      if (r.error) {
+        a.next = Date.now() + AI_LISTEN.pauseMs
+        if (r.retry === false) a.on = false
+      }
+      if (r.verses.length) enqueue(() => showQuotes(r.verses))
+      showSongs(r.songs)
+    } catch (e) {
+      console.error(e)
+    } finally {
+      a.busy = false
+    }
+  }, [])
+  useEffect(() => {
+    const id = setInterval(() => void askAi(), 1000)
+    return () => clearInterval(id)
   }, [])
 
   useEffect(
@@ -170,6 +225,7 @@ export function useListening(settings: Settings, onAuto: (d: Detection) => void,
         if (command || !detecting) {
           listener.current.reset()
           recent.current = []
+          ai.current.fresh = []
           enqueue(async () => {
             board.current.dropProvisional()
             setFound(board.current.items)
@@ -194,24 +250,15 @@ export function useListening(settings: Settings, onAuto: (d: Detection) => void,
         const words = text.split(/\s+/)
         const heard = [...recent.current, ...words]
         recent.current = heard.slice(-QUOTE_WINDOWS[0])
+        if (ai.current.on) ai.current.fresh.push(...words)
         if (s.songSuggest) {
           enqueue(async () => {
-            const now = Date.now()
-            const list = (await window.svitlo.findSongs(heard.join(' '), words.length)).filter((x) => now - (songSeen.current.get(x.songId) ?? -Infinity) >= REPEAT_MS)
-            if (!list.length) return
-            for (const x of list) songSeen.current.set(x.songId, now)
-            setSongs((old) => [...list, ...old.filter((o) => !list.some((x) => x.songId === o.songId))].slice(0, 8))
+            showSongs(await window.svitlo.findSongs(heard.join(' '), words.length))
           })
         }
         if (!s.quoteSuggest) return
         enqueue(async () => {
-          const list = await window.svitlo.findQuotes(s.translation, heard.join(' '), words.length, listener.current.place())
-          if (!board.current.addQuotes(list, Date.now())) return
-          const best = board.current.items[0]
-          listener.current.setContext(best.book, best.chapter, best.to)
-          // Картку продовжено наступним віршем: текст треба зібрати заново.
-          for (const d of board.current.items) if (!d.text && d.translation) board.current.setText(d.id, (await textOf(d.translation, d)) ?? '')
-          setFound(board.current.items)
+          await showQuotes(await window.svitlo.findQuotes(s.translation, heard.join(' '), words.length, listener.current.place()))
         })
       }),
     []
@@ -238,7 +285,6 @@ export function useListening(settings: Settings, onAuto: (d: Detection) => void,
     return () => clearInterval(id)
   }, [settings.detectionSeconds])
 
-  const attempt = useRef(0)
   const stop = useCallback(() => {
     attempt.current++
     capture.current?.stop()
@@ -262,6 +308,11 @@ export function useListening(settings: Settings, onAuto: (d: Detection) => void,
     guesses.current = []
     named.current.at = 0
     lastRef.current = null
+    ai.current = { on: false, before: [], fresh: [], next: 0, busy: false }
+    setAiNote('')
+    void window.svitlo.aiState().then((x) => {
+      if (run === attempt.current) ai.current.on = x.hasKey
+    })
     try {
       if (s.speechEngine === 'deepgram' && !(await window.svitlo.hasSpeechKey())) throw new Error(t('listening.firstEnterADeepgramKey'))
       // Спершу сервіс (він же просить дозвіл macOS), потім звук.
@@ -279,7 +330,7 @@ export function useListening(settings: Settings, onAuto: (d: Detection) => void,
   }, [])
 
   return {
-    status, message, lines, interim, level, found, songs, device, start, stop,
+    status, message, lines, interim, level, found, songs, device, aiNote, start, stop,
     dismissSong: (id: string) => setSongs((l) => l.filter((x) => x.songId !== id)),
     dismiss: (id: string) => {
       board.current.dismiss(id)
@@ -303,7 +354,7 @@ export function ListeningPanel({ state, settings, singing, mainTranslation, song
   onShow: (d: Detection) => void
   onOpen: (d: Detection) => void
 }) {
-  const { status, message, lines, interim, level, found, songs, device } = state
+  const { status, message, lines, interim, level, found, songs, device, aiNote } = state
   const [tab, setTab] = useState<'verses' | 'songs'>('verses')
   const on = status === 'listening' || status === 'connecting' || status === 'reconnecting'
   const box = useRef<HTMLDivElement>(null)
@@ -330,6 +381,7 @@ export function ListeningPanel({ state, settings, singing, mainTranslation, song
       {message && <p className={status === 'error' ? 'speech-error' : 'hint'}>{message}</p>}
       {(lines.length > 0 || interim) && <div className="transcript" ref={box}>{lines.join(' ')} <i>{interim}</i></div>}
       {on && device && <p className="hint device">{device}{' · '}{t(settings.speechEngine === 'vosk' ? 'speech.engineVosk' : 'speech.engineDeepgram')}</p>}
+      {on && aiNote && settings.aiListen && <p className="speech-error">{aiNote}</p>}
       {on && note && <p className="hint">{note}</p>}
       {(found.length > 0 || songs.length > 0) && (
         <Segmented
@@ -363,7 +415,7 @@ export function ListeningPanel({ state, settings, singing, mainTranslation, song
                   <button className="row" title={t('listening.openTheChapter')} onClick={() => onOpen(d)}>
                     <span className="found-head">
                       <b>{d.bookOnly ? bookName(d.book) : d.kind === 'quote' && d.to! > d.from! ? t('det.looksLike', { p0: ref }) : ref}</b>
-                      <span className={`badge ${d.kind === 'reference' ? 'ready' : 'licensed'}`}>{t(d.kind === 'reference' ? 'det.exact' : 'det.likely')}</span>
+                      <span className={`badge ${d.kind === 'reference' ? 'ready' : 'licensed'}`}>{t(d.kind === 'reference' ? 'det.exact' : d.ai ? 'det.ai' : 'det.likely')}</span>
                     </span>
                     <small>{d.found.join(', ') || mainTranslation}</small>
                     <span className="found-text">{d.text}</span>

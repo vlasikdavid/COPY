@@ -2,12 +2,14 @@ import { t } from '../../shared/i18n'
 
 const MAX = 2600
 const MIN = 1400
+/** Більше ШІ не потрібно, а фото важчає */
+const FOR_AI = 2000
 
 /**
  * Готує фото до розпізнавання: враховує поворот з камери, збільшує дрібне, прибирає колір,
- * темне тло робить світлим. preview: маленька копія, щоб звірити текст.
+ * темне тло робить світлим. preview: маленька копія, щоб звірити текст. photo: кольорова копія для ШІ, без змін яскравості.
  */
-export async function preparePhoto(blob: Blob): Promise<{ image: ArrayBuffer; preview: string }> {
+export async function preparePhoto(blob: Blob): Promise<{ image: ArrayBuffer; preview: string; photo: ArrayBuffer }> {
   const bitmap = await createImageBitmap(blob, { imageOrientation: 'from-image' }).catch(() => {
     throw new Error(t('photo.unreadable'))
   })
@@ -25,6 +27,7 @@ export async function preparePhoto(blob: Blob): Promise<{ image: ArrayBuffer; pr
     return c
   }
   const preview = draw(Math.min(1, 700 / long)).toDataURL('image/jpeg', 0.8)
+  const color = await new Promise<Blob | null>((r) => draw(Math.min(1, FOR_AI / long)).toBlob(r, 'image/jpeg', 0.9))
   const c = draw(scale)
   const g = c.getContext('2d')!
   const px = g.getImageData(0, 0, c.width, c.height)
@@ -35,8 +38,8 @@ export async function preparePhoto(blob: Blob): Promise<{ image: ArrayBuffer; pr
   g.putImageData(px, 0, 0)
   bitmap.close()
   const png = await new Promise<Blob | null>((r) => c.toBlob(r, 'image/png'))
-  if (!png) throw new Error(t('photo.unreadable'))
-  return { image: await png.arrayBuffer(), preview }
+  if (!png || !color) throw new Error(t('photo.unreadable'))
+  return { image: await png.arrayBuffer(), preview, photo: await color.arrayBuffer() }
 }
 
 /**

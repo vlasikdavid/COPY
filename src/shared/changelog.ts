@@ -12,6 +12,25 @@ export interface Release {
  */
 export const CHANGELOG: Release[] = [
   {
+    version: '0.8.0',
+    changes: {
+      uk: [
+        'У програмі з’явився штучний інтелект Claude. Він працює з вашим ключем: Налаштування → Штучний інтелект. Без ключа чи інтернету все працює, як раніше.',
+        'Пісні: ШІ читає фото й скриншоти, розставляє куплети, приспів і брідж, прибирає зайве та показує слова, у яких не певен. Кнопка «Впорядкувати з ШІ» робить те саме з готовим текстом.',
+        'Слухання: ШІ впізнає вірші й пісні, навіть якщо їх сказано неточно. Він лише підказує, на екран виводите ви.',
+        'Біблія: кнопка «Знайти за змістом» шукає вірш, коли не пам’ятаєте точних слів.',
+        'У налаштуваннях видно, скільки приблизно витрачено за місяць, і кожну частину можна вимкнути.'
+      ],
+      en: [
+        'The app now has Claude artificial intelligence. It works with your own key: Settings → Artificial intelligence. Without a key or internet everything works as before.',
+        'Songs: AI reads photos and screenshots, marks verses, chorus and bridge, removes clutter and lists the words it is not sure about. “Tidy with AI” does the same with text you already have.',
+        'Listening: AI recognises verses and songs even when they are quoted loosely. It only suggests; you put things on screen.',
+        'Bible: “Find by meaning” finds a verse when you do not remember the exact words.',
+        'Settings show the approximate spending for the month, and each part can be turned off.'
+      ]
+    }
+  },
+  {
     version: '0.7.6',
     changes: {
       uk: [
