@@ -121,7 +121,7 @@ input[type='checkbox'] { width: 17px; height: 17px; accent-color: var(--accent);
 .books button { padding: 0; font-size: 13px; }
 .books .nt { grid-column-start: 1; margin-top: 0; }
 .book-head { align-items: center; }
-.books [aria-pressed='true'] { background: var(--accent); color: #221a08; font-weight: 600; }
+.books [aria-pressed='true'], .books button[aria-pressed='true']:hover { background: var(--accent); color: #221a08; font-weight: 600; }
 .chapter { display: flex; align-items: center; justify-content: space-between; border-top: 1px solid var(--line); padding-top: 8px; }
 .media { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; overflow-y: auto; min-height: 0; padding: 3px; }
 .media button { flex-direction: column; width: 100%; height: auto; padding: 5px; gap: 5px; background: transparent; }
