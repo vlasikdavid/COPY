@@ -373,6 +373,7 @@ function start(): void {
   ipcMain.handle('media:delete', (_e, file: string) => removeFile(mediaDir, file))
   ipcMain.handle('bible:list', () => bibles.list())
   ipcMain.handle('bible:chapter', (_e, t: string, b: number, c: number) => bibles.chapter(t, b, c))
+  ipcMain.handle('bible:chapters', (_e, t: string, b: number) => bibles.chapters(t, b))
   ipcMain.handle('bible:search', (_e, t: string, q: string) => bibles.searchAll(t, q))
   ipcMain.handle('bible:parallel', (_e, t: string, s: string, b: number, c: number) => bibles.parallel(t, s, b, c))
   ipcMain.handle('bible:quotes', (_e, t: string, text: string, fresh: number, place?: { book: number; chapter: number | null }) => bibles.findQuotes(t, text, fresh, place))

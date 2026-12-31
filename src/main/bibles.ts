@@ -147,6 +147,11 @@ export class Bibles {
     return (await this.get(id)).books[book]?.[chapter - 1] ?? []
   }
 
+  /** Скільки розділів має книга в цьому перекладі */
+  async chapters(id: string, book: number): Promise<number> {
+    return (await this.get(id)).books[book]?.length ?? 0
+  }
+
   async parallel(id: string, second: string, book: number, chapter: number): Promise<{ text: string; chapter: number; verse: number }[]> {
     const from = (await this.get(id)).books
     const to = (await this.get(second)).books

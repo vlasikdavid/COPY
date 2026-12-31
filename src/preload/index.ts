@@ -18,6 +18,7 @@ const api: SvitloApi = {
   translations: () => ipcRenderer.invoke('bible:list'),
   removeTranslation: (id) => ipcRenderer.invoke('bible:remove', id),
   chapter: (t, b, c) => ipcRenderer.invoke('bible:chapter', t, b, c),
+  chapters: (t, b) => ipcRenderer.invoke('bible:chapters', t, b),
   searchBible: (t, q) => ipcRenderer.invoke('bible:search', t, q),
   parallel: (t, s, b, c) => ipcRenderer.invoke('bible:parallel', t, s, b, c),
   findQuotes: (t, text, fresh, place) => ipcRenderer.invoke('bible:quotes', t, text, fresh, place),

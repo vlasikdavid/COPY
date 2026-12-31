@@ -191,9 +191,20 @@ export function BibleTab({ lib, save, open, setOpen, fail, translations, manage,
   const [query, setQuery] = useState('')
   const [hits, setHits] = useState<(BibleHit & { to?: number })[] | null>(null)
   const [history, setHistory] = useState(false)
+  /** Книгу вибрано: замість книг видно її розділи */
+  const [inBook, setInBook] = useState(false)
+  const [count, setCount] = useState(0)
   const translation = lib.settings.translation
   const ref = parseRef(query)
   const at = open?.kind === 'bible' ? open : null
+  useEffect(() => {
+    if (!inBook || !at) return
+    let alive = true
+    window.svitlo.chapters(at.translation, at.book).then((n) => alive && setCount(n), fail)
+    return () => {
+      alive = false
+    }
+  }, [inBook, at?.book, at?.translation])
   const [ai, setAi] = useState(false)
   /** Пошук за змістом: '' не питали, busy шукає, none нічого, інакше причина помилки */
   const [meaning, setMeaning] = useState('')
@@ -277,7 +288,7 @@ export function BibleTab({ lib, save, open, setOpen, fail, translations, manage,
         <option value="">{t('library.noSecondTranslation')}</option>
         {translations.filter((t) => t.id !== translation).map((t) => <option key={t.id} value={t.id}>+ {optionName(t)}</option>)}
       </select>
-      <Segmented label={t('library.view')} value={history ? 'history' : 'books'} onChange={(v) => setHistory(v === 'history')} options={[['books', t('library.books')], ['history', t('library.showHistory')]]} />
+      <Segmented label={t('library.view')} value={history ? 'history' : 'books'} onChange={(v) => { setHistory(v === 'history'); setInBook(false) }} options={[['books', t('library.books')], ['history', t('library.showHistory')]]} />
       {hits ? (
         <>
           {hits.length === 0 && <Empty title={t('library.nothingFound')}><p>{t('library.tryAnotherWordOrThe')}</p></Empty>}
@@ -308,10 +319,22 @@ export function BibleTab({ lib, save, open, setOpen, fail, translations, manage,
         ) : (
           <Empty title={t('library.nothingHasBeenShownYet')} />
         )
+      ) : inBook && at ? (
+        <>
+          <div className="tools book-head">
+            <button onClick={() => setInBook(false)}><ChevronLeft size={16} />{t('library.books')}</button>
+            <b>{bookName(at.book)}</b>
+          </div>
+          <div className="books" key={at.book}>
+            {Array.from({ length: count }, (_, i) => (
+              <button key={i} aria-label={t('library.chapter', { p0: bookName(at.book), p1: i + 1 })} aria-pressed={at.chapter === i + 1} onClick={() => go(at.book, i + 1)}>{i + 1}</button>
+            ))}
+          </div>
+        </>
       ) : (
         <div className="books">
           {BOOKS.map((b, i) => (
-            <button key={b.name} title={bookName(i)} aria-label={bookName(i)} aria-pressed={at?.book === i} className={i === 39 ? 'nt' : ''} onClick={() => go(i, 1)}>
+            <button key={b.name} title={bookName(i)} aria-label={bookName(i)} aria-pressed={at?.book === i} className={i === 39 ? 'nt' : ''} onClick={() => { go(i, 1); setInBook(true) }}>
               {bookShort(i)}
             </button>
           ))}
@@ -321,7 +344,7 @@ export function BibleTab({ lib, save, open, setOpen, fail, translations, manage,
         <div className="chapter">
           <button className="icon" aria-label={t('library.previousChapter')} disabled={at.chapter <= 1} onClick={() => go(at.book, at.chapter - 1)}><ChevronLeft size={18} /></button>
           <span>{t('library.chapter', { p0: bookName(at.book), p1: at.chapter })}</span>
-          <button className="icon" aria-label={t('library.nextChapter')} onClick={() => go(at.book, at.chapter + 1)}><ChevronRight size={18} /></button>
+          <button className="icon" aria-label={t('library.nextChapter')} disabled={inBook && at.chapter >= count} onClick={() => go(at.book, at.chapter + 1)}><ChevronRight size={18} /></button>
         </div>
       )}
     </>

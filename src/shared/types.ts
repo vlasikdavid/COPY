@@ -503,6 +503,8 @@ export interface SvitloApi {
   removeTranslation(id: string): Promise<void>
   chapter(translation: string, book: number, chapter: number): Promise<string[]>
   /** Пошук за словами в усіх перекладах; вірші вибраного перекладу йдуть першими */
+  /** Кількість розділів книги */
+  chapters(translation: string, book: number): Promise<number>
   searchBible(translation: string, query: string): Promise<BibleHit[]>
   /** Ті самі вірші в іншому перекладі, узгоджені за нумерацією */
   parallel(translation: string, second: string, book: number, chapter: number): Promise<{ text: string; chapter: number; verse: number }[]>

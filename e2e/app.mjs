@@ -258,6 +258,17 @@ await step('нова пісня та пошук', async () => {
 
 await step('Біблія: посилання, діапазон, пошук слів, переклад', async () => {
   await page.getByRole('tab', { name: 'Біблія' }).click()
+  // Книга → сітка її розділів
+  await page.getByRole('button', { name: 'Матвія', exact: true }).click()
+  await page.locator('.books').getByRole('button', { name: 'Матвія, розділ 28' }).waitFor()
+  assert.equal(await page.locator('.books button').count(), 28)
+  await page.locator('.books').getByRole('button', { name: 'Матвія, розділ 5', exact: true }).click()
+  await page.getByRole('heading', { name: 'Матвія 5' }).waitFor()
+  await shot(page, 'chapters')
+  await page.locator('.book-head').getByRole('button', { name: 'Книги' }).click()
+  await page.getByLabel('Пошук у Біблії').fill('Матвія 5 розділ 12, 13 вірші')
+  await page.keyboard.press('Enter')
+  await page.getByRole('heading', { name: 'Матвія 5:12–13' }).waitFor()
   await page.getByLabel('Пошук у Біблії').fill('Ів 3:16-17')
   await page.keyboard.press('Enter')
   await page.getByRole('heading', { name: 'Івана 3:16–17' }).waitFor()
@@ -788,6 +799,7 @@ await step('імпорт .txt, теки з модулями та помилка 
     await page.getByLabel('Переклад', { exact: true }).selectOption({ label: name })
     await page.getByRole('button', { name: 'Івана', exact: true }).click()
     await page.locator('.slide').getByText(text).waitFor()
+    await page.locator('.book-head').getByRole('button', { name: 'Книги' }).click()
   }
   await app.evaluate(({ dialog }) => {
     dialog.showMessageBox = async () => ({ response: 0 })
@@ -1186,6 +1198,12 @@ await step('слухання: посилання, цитати, режими, к
   await shot(page, 'listening')
   await card('Івана 3:16').getByRole('button', { name: 'Вивести' }).click()
   await monitor.getByText('Вірш 16 про любов').waitFor()
+
+  // «12, 13 вірші»: одна картка з обома віршами
+  say('Івана 3 розділ 12, 13 вірші')
+  await card('Івана 3:12–13').getByText('Вірш 12 про любов Божу до світу Вірш 13').waitFor()
+  assert.equal(await page.locator('.found li').filter({ has: page.getByText('Івана 3:12', { exact: true }) }).count(), 0)
+  await card('Івана 3:12–13').getByRole('button', { name: /Відхилити/ }).click()
 
   // Цитати типово вимкнено
   say('and we know that all things work together for good to them that love God')

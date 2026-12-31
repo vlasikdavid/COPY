@@ -98,7 +98,25 @@ export function numerals(text: string): string {
       i = j - 1
     } else out.push(w)
   }
-  return out.join(' ')
+  return joinVerses(out.join(' '))
+}
+
+/**
+ * «розділ 5, вірші 12, 13 і 14» → «#12 по #14»: вірші поспіль це одне місце, а не кілька.
+ * «5 6» без інших слів не чіпаємо: це може бути розділ і вірш.
+ */
+function joinVerses(text: string): string {
+  const joined = text.replace(/#(\d+) вірш\p{L}* (?:і|й|та) #(\d+)(?!\d| (?:розділ|глав|псал))/gu, (m, a, b) => (Number(b) === Number(a) + 1 ? `#${a} по #${b}` : m))
+  return joined.replace(/(?<=^| )#\d+(?: (?:(?:і|й|та) )?#\d+)+(?!\d)(?! (?:розділ|глав|псал|послання))/gu, (run, at: number) => {
+    const n = [...run.matchAll(/\d+/g)].map((x) => Number(x[0]))
+    // Скільки останніх чисел ідуть поспіль
+    let first = n.length - 1
+    while (first > 0 && n[first] === n[first - 1] + 1) first--
+    const verses = /(?:#\d+ (?:розділ|глав)\p{L}*|вірш\p{L}*|стих\p{L}*|#\d+ псал\p{L}*)(?: (?:з|із|від|у|в|і|й|та|читаємо|читаєм))*\s*$/u.test(joined.slice(0, at))
+    if (!first && !verses) first = 1
+    if (n.length - first < 2) return run
+    return [...n.slice(0, first).map((x) => `#${x}`), `#${n[first]} по #${n[n.length - 1]}`].join(' ')
+  })
 }
 
 /** Основи назв у відмінках. Другий елемент: слово часто вживають не як назву книги. */

@@ -134,14 +134,18 @@ export interface BibleRef {
   to: number | null
 }
 
-/** «Ів 3:16-18», «1 Кор 13», «Пс 23 1», «John 3:16» */
+/** «Ів 3:16-18», «1 Кор 13», «Пс 23 1», «Мт 5:12,13», «Матвія 5 розділ 12-13 вірші», «John 3:16» */
 export function parseRef(input: string): BibleRef | null {
-  const m = /^\s*((?:[123]\s*)?[^\d]+?)\.?\s*(\d+)(?:\s*[:.,\s]\s*(\d+)(?:\s*[-–—]\s*(\d+))?)?\s*$/u.exec(input)
+  const plain = input.replace(/(\d)\s*(?:-?(?:й|го|ий|ій))?\s*(?:розділ|глав|chapter|вірш|стих|verse)\p{L}*/giu, '$1 ').replace(/(?:розділ|глав|chapter|вірш|стих|verse)\p{L}*\s*(?=\d)/giu, ' ')
+  const m = /^\s*((?:[123]\s*)?[^\d]+?)\.?\s*(\d+)(?:\s*[:.,\s]\s*(\d+)(?:\s*([-–—,]|\s(?:і|й|та|по|до|and|to)\s|\s)\s*(\d+))?)?\s*[-–—,:.]?\s*$/iu.exec(plain)
   if (!m) return null
   const book = findBook(m[1])
   if (book < 0) return null
   const from = m[3] ? Number(m[3]) : null
-  const to = m[4] ? Number(m[4]) : from
+  const last = m[5] ? Number(m[5]) : from
+  // «12,15» це два окремі вірші, а не все між ними: відкриваємо перший.
+  const apart = /^(,|і|й|та|and)$/i.test(m[4]?.trim() ?? '') && last !== from! + 1
+  const to = apart ? from : last
   return { book, chapter: Number(m[2]), from, to: from !== null && to !== null ? Math.max(from, to) : null }
 }
 

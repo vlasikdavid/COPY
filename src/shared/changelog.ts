@@ -12,6 +12,19 @@ export interface Release {
  */
 export const CHANGELOG: Release[] = [
   {
+    version: '0.8.1',
+    changes: {
+      uk: [
+        'Біблія: після вибору книги її розділи видно сіткою, як і книги.',
+        'Кілька віршів поспіль («5 розділ, 12, 13 вірші») відкриваються й пропонуються разом, а не лише перший. Це діє і в пошуку, і під час слухання.'
+      ],
+      en: [
+        'Bible: after you choose a book, its chapters are shown as a grid, like the books.',
+        'Consecutive verses (“chapter 5, verses 12, 13”) are opened and suggested together, not just the first one. This works in search and while listening.'
+      ]
+    }
+  },
+  {
     version: '0.8.0',
     changes: {
       uk: [
