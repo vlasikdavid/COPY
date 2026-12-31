@@ -470,7 +470,8 @@ function AiSettings({ s, set, fail }: { s: Settings; set: Set; fail: (e: unknown
   return (
     <>
       <h3>{t('ai.key')}</h3>
-      {state?.hasKey ? (
+      {/* Доки невідомо, чи є ключ, поле не показуємо: інакше воно блимало б */}
+      {!state ? null : state.hasKey ? (
         <div className="tools"><span>{t('dialogs.keyAdded')}</span><button className="danger" onClick={() => void store('')}>{t('dialogs.deleteKey')}</button></div>
       ) : (
         <form className="tools" onSubmit={(e) => { e.preventDefault(); if (key.trim()) void store(key.trim()) }}>
