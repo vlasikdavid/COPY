@@ -1,3 +1,4 @@
+import { patchFor, viewFor, type Target } from '../../shared/feeds'
 import { setLang, t } from '../../shared/i18n'
 import { AlarmClock, BookOpen, Circle, Download, Image, ListMusic, Maximize, Megaphone, MonitorUp, Music, Palette, Pencil, Plus, Presentation, Search, Settings as Gear, Square, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -106,7 +107,14 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
     liveRef.current = s
     setLive(s)
   }, [])
-  const update = useCallback((patch: Partial<LiveState>) => {
+  const [chosen, setChosen] = useState<Target>(null)
+  const own = useMemo(() => outputs.displays.filter((d) => d.role === 'own'), [outputs])
+  // Окремий екран вимкнули або від'єднали: показуємо знову в залу.
+  const target: Target = own.length && (chosen === 'all' || own.some((d) => d.id === chosen)) ? chosen : null
+  const aim = useRef({ target, ids: own.map((d) => d.id) })
+  aim.current = { target, ids: own.map((d) => d.id) }
+  const update = useCallback((change: Partial<LiveState>, to: Target = aim.current.target) => {
+    const patch = patchFor(liveRef.current, to, change, aim.current.ids)
     liveRef.current = { ...liveRef.current, ...patch }
     setLive(liveRef.current)
     pending.current++
@@ -117,6 +125,10 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
         if (--pending.current === 0) void window.svitlo.getLive().then(accept)
       })
   }, [accept, fail])
+
+  /** Екран, на який зараз показує оператор */
+  const air = viewFor(live, target)
+  const airNow = (): LiveState => viewFor(liveRef.current, aim.current.target)
 
   const save = useCallback((patch: Partial<Library>) => {
     setLib((l) => ({ ...l, ...patch }))
@@ -253,9 +265,9 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
       update({ ...shown, slide: null, backdrop: backgroundOf(s.slide), timer: startTimer({ ...defaultTimer, ...s.timer, onScreen: true, color: s.slide.type === 'text' ? s.slide.theme.textColor : undefined }, Date.now()) })
     } else {
       // Таймер плану займав увесь екран: коли його слайд минув, він не має лишатися в кутку.
-      const leaving = liveRef.current.key?.startsWith('timer:')
+      const leaving = airNow().key?.startsWith('timer:')
       update({
-        ...shown, slide: s.slide, backdrop: backgroundOf(s.slide) ?? liveRef.current.backdrop,
+        ...shown, slide: s.slide, backdrop: backgroundOf(s.slide) ?? airNow().backdrop,
         ...(leaving ? { timer: { ...liveRef.current.timer, onScreen: false } } : {})
       })
     }
@@ -269,7 +281,7 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
   /** Вибраний слайд, а якщо вибору не було: той, що в ефірі, потім перший із знайденого місця. */
   const pickedAt = (): number => {
     if (!deck) return -1
-    for (const key of [picked, liveRef.current.key]) {
+    for (const key of [picked, airNow().key]) {
       const i = deck.slides.findIndex((s) => s.key === key)
       if (i >= 0) return i
     }
@@ -278,20 +290,20 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
   /** Те, що піде на екран після «Висвітлити» */
   const selected = deck?.slides[pickedAt()]
   const select = (dir: 1 | -1): void => {
-    const s = deck?.slides[picked || liveRef.current.key ? pickedAt() + dir : pickedAt()]
+    const s = deck?.slides[picked || airNow().key ? pickedAt() + dir : pickedAt()]
     if (s) pick(s.key)
   }
   /** Те, що прибрали останнім: «Висвітлити» поверне його, навіть якщо в центрі вже нічого не відкрито. */
-  const cleared = useRef<Pick<LiveState, 'key' | 'slide' | 'backdrop' | 'next'> | null>(null)
+  const cleared = useRef(new Map<Target, Pick<LiveState, 'key' | 'slide' | 'backdrop' | 'next'>>())
   const present = (): void => {
     if (deck?.slides.length) show(pickedAt())
-    else if (cleared.current) update({ ...cleared.current, black: false, blackout: false })
+    else if (cleared.current.has(target)) update({ ...cleared.current.get(target), black: false, blackout: false })
   }
   const planStep = (dir: 1 | -1): void => {
     if (open?.kind === 'plan') {
       // У загальному списку переходимо до першого слайда сусіднього елемента.
       const starts = deck?.slides.flatMap((s, i) => (s.group ? [i] : [])) ?? []
-      const now = deck?.slides.findIndex((s) => s.key === liveRef.current.key) ?? -1
+      const now = deck?.slides.findIndex((s) => s.key === airNow().key) ?? -1
       const item = now < 0 ? -1 : starts.filter((i) => i <= now).length - 1
       const to = starts[item + dir]
       return to === undefined ? undefined : show(to)
@@ -302,7 +314,7 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
   }
   const step = (dir: 1 | -1): void => {
     if (!deck) return
-    const at = deck.slides.findIndex((s) => s.key === liveRef.current.key)
+    const at = deck.slides.findIndex((s) => s.key === airNow().key)
     if (at >= 0) {
       const beyond = !deck.slides[at + dir] || (open?.kind === 'bible' && !!planId && from !== null && inRange(deck.slides[at]) && !inRange(deck.slides[at + dir]))
       if (!beyond) return show(at + dir)
@@ -342,24 +354,28 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
     if (open?.kind === 'bible') listening.setContext(open.book, open.chapter, open.to ?? open.from)
   }, [open])
 
-  const black = (): void => update({ black: !liveRef.current.black })
+  const black = (): void => update({ black: !airNow().black })
   const blackout = (): void => update({ blackout: !liveRef.current.blackout })
   const idle = useMemo(() => idleBackdrop(lib), [lib.themes, lib.media, lib.settings.idleThemeId, lib.settings.idleMediaId])
   /** Прибирає лише текст: на екрані лишається фон очікування або фон останнього слайда. */
   const clear = (): void => {
-    const { key, slide, backdrop, next, timer } = liveRef.current
-    if (slide) cleared.current = { key, slide, backdrop, next }
-    update({ key: null, slide: null, next: null, backdrop: idle ?? liveRef.current.backdrop, ...(key?.startsWith('timer:') ? { timer: { ...timer, onScreen: false } } : {}) })
+    clearOn(aim.current.target)
+  }
+  const clearOn = (to: Target): void => {
+    const { key, slide, backdrop, next, timer } = viewFor(liveRef.current, to)
+    if (slide) cleared.current.set(to, { key, slide, backdrop, next })
+    update({ key: null, slide: null, next: null, backdrop: idle ?? backdrop, ...(key?.startsWith('timer:') ? { timer: { ...timer, onScreen: false } } : {}) }, to)
   }
   const clearAll = (): void => {
-    clear()
-    update({ alert: null, timer: { ...liveRef.current.timer, onScreen: false } })
+    for (const to of [null, ...aim.current.ids]) clearOn(to)
+    update({ alert: null, timer: { ...liveRef.current.timer, onScreen: false } }, null)
   }
   // Фон очікування видно одразу після запуску і після зміни теми, якщо тексту на екрані немає.
   const idleKey = JSON.stringify(idle)
   useEffect(() => {
-    if (idle && !liveRef.current.slide) update({ backdrop: idle })
-  }, [idleKey])
+    if (!idle) return
+    for (const to of [null, ...own.map((d) => d.id)]) if (!viewFor(liveRef.current, to).slide) update({ backdrop: idle }, to)
+  }, [idleKey, own.map((d) => d.id).join()])
 
   const lines = lib.settings.view === 'lines'
   const [recording, setRecording] = useState<(Capture & { path: string }) | null>(null)
@@ -406,7 +422,7 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
 
   const applyTheme = (id: string): void => {
     if (!lib.themes.some((x) => x.id === id)) return fail(t('keys.targetGone'))
-    const { key, slide } = liveRef.current
+    const { key, slide } = airNow()
     const bible = key ? key.startsWith('bible:') : open?.kind === 'bible'
     save({ settings: { ...lib.settings, [bible ? 'bibleThemeId' : 'songThemeId']: id } })
     if (slide?.type !== 'text') return
@@ -426,7 +442,7 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
     const alert = lib.settings.savedAlerts.find((a) => a.text === id)
     if (kind === 'theme') applyTheme(id)
     else if (kind === 'part') showPart(id)
-    else if (kind === 'timer') update({ timer: startTimer({ ...defaultTimer, durationMs: Number(id) * 60_000, onScreen: true }, Date.now()) })
+    else if (kind === 'timer') update({ timer: startTimer({ ...defaultTimer, durationMs: Number(id) * 60_000, onScreen: true }, Date.now()) }, null)
     else if (kind === 'plan' && item) goLive(item, undefined, item.id)
     else if (kind === 'song' && lib.songs.some((x) => x.id === id)) goLive({ kind: 'song', songId: id })
     else if (kind === 'deck' && lib.decks.some((x) => x.id === id)) goLive({ kind: 'deck', deckId: id })
@@ -490,7 +506,7 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
       const { timer } = liveRef.current
       update({ timer: timer.running ? pauseTimer(timer, Date.now()) : startTimer(timer, Date.now()) })
     },
-    timerShow: () => update({ timer: { ...liveRef.current.timer, onScreen: !liveRef.current.timer.onScreen } }),
+    timerShow: () => update({ timer: { ...liveRef.current.timer, onScreen: !liveRef.current.timer.onScreen } }, null),
     alert: () => setDialog({ kind: 'alert' }),
     alertClear: () => update({ alert: null })
   }
@@ -666,7 +682,10 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
     window.svitlo.deleteMedia(m.file).catch(fail)
   }
 
-  const isOut = outputs.windowOpen || outputs.displays.some((d) => d.role === 'main')
+  const isOut = outputs.windowOpen || outputs.displays.some((d) => d.role === 'main' || d.role === 'own')
+  const targets: [Target, string][] = [[null, t('feeds.hall')], ...own.map((d): [Target, string] => [d.id, d.label]), ['all', t('feeds.all')]]
+  /** На якому іншому екрані зараз цей слайд */
+  const elsewhere = (key: string): string => target === 'all' ? '' : targets.filter(([id]) => id !== 'all' && id !== target && viewFor(live, id).key === key).map(([, name]) => name).join(', ')
   const song = open?.kind === 'song' ? lib.songs.find((s) => s.id === open.songId) : undefined
   /** Усі слайди пісні на весь екран. Повторне натискання лишає рядки цілими. */
   const songTheme = lib.themes.find((x) => x.id === song?.themeId) ?? lib.themes.find((x) => x.id === lib.settings.songThemeId) ?? lib.themes[0]
@@ -756,15 +775,15 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
                 <button
                   key={s.key}
                   data-key={s.key}
-                  className={`slide ${live.key === s.key ? 'live' : ''} ${inRange(s) ? 'in-range' : ''} ${pickedKey === s.key ? 'picked' : ''}`}
+                  className={`slide ${air.key === s.key ? 'live' : ''} ${inRange(s) ? 'in-range' : ''} ${pickedKey === s.key ? 'picked' : ''}`}
                   aria-label={t('main.show', { p0: s.label || deck.title })}
-                  aria-current={live.key === s.key}
+                  aria-current={air.key === s.key}
                   title={s.verses ? t('main.shiftClickToSelectSeveral') : undefined}
                   onClick={(e) => (e.shiftKey && s.verses ? extend(s) : lib.settings.safeMode ? setPicked(s.key) : show(i))}
                   onDoubleClick={() => lib.settings.safeMode && show(i)}
                 >
                   {lines ? <span className="line-text">{slideWords(s.slide)}</span> : <span className="thumb"><Thumb slide={s.slide} /></span>}
-                  <span className="slide-label">{s.label || (deck.slides.length > 1 ? i + 1 : '')}{live.key === s.key && <em>{t('main.live')}</em>}</span>
+                  <span className="slide-label">{s.label || (deck.slides.length > 1 ? i + 1 : '')}{air.key === s.key && <em>{t('main.live')}</em>}{elsewhere(s.key) && <em className="elsewhere">{elsewhere(s.key)}</em>}</span>
                 </button>
               ])}
             </div>
@@ -779,20 +798,30 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
           <h2>{t('main.onScreenNow')}</h2>
           <button className={`status ${isOut ? 'on' : ''}`} onClick={() => setDialog({ kind: 'outputs' })}>{isOut ? t('main.outputOn') : t('main.outputOff')}</button>
         </div>
-        <div className={`thumb big ${live.slide && !live.black && !live.blackout ? 'live' : ''}`}><LiveView live={live} sound={false} /></div>
+        {own.length > 0 && (
+          <div className="air-targets" role="radiogroup" aria-label={t('feeds.where')}>
+            {targets.map(([id, name]) => (
+              <button key={String(id)} role="radio" aria-checked={target === id} title={t('feeds.where')} onClick={() => { setChosen(id); setPicked(null) }}>
+                {id === 'all' ? <span className="thumb every"><MonitorUp size={18} /></span> : <span className="thumb"><LiveView live={viewFor(live, id)} sound={false} /></span>}
+                <small>{name}</small>
+              </button>
+            ))}
+          </div>
+        )}
+        <div className={`thumb big ${air.slide && !air.black && !air.blackout ? 'live' : ''}`}><LiveView live={air} sound={false} /></div>
         <div className="under-live">
           <div className="next-box" title={t('main.selectedHint')}>
             <div className="thumb selected">{selected && <Thumb slide={selected.slide} />}</div>
             <small>{t('main.selected')}</small>
           </div>
           <div className="next-box">
-            <div className="thumb next">{live.next && <Thumb slide={live.next} />}</div>
+            <div className="thumb next">{air.next && <Thumb slide={air.next} />}</div>
             <small>{t('main.next')}</small>
           </div>
           <div className="controls">
-            <button className="primary" disabled={!deck?.slides.length && !cleared.current} title={t('main.showHint')} onClick={present}>{t('main.showSelected')}{key('show')}</button>
-            <button disabled={!live.key} title={t('main.removesTheTextTheBackground')} onClick={clear}>{t('main.clear')}<kbd>Esc</kbd></button>
-            <button aria-pressed={live.black} className="black-btn" onClick={black}>{t('main.black')}{key('black')}</button>
+            <button className="primary" disabled={!deck?.slides.length && !cleared.current.has(target)} title={t('main.showHint')} onClick={present}>{t('main.showSelected')}{key('show')}</button>
+            <button disabled={!air.key} title={t('main.removesTheTextTheBackground')} onClick={clear}>{t('main.clear')}<kbd>Esc</kbd></button>
+            <button aria-pressed={air.black} className="black-btn" onClick={black}>{t('main.black')}{key('black')}</button>
             <button aria-pressed={live.blackout} className="blackout" aria-label={t('main.blackOutAllScreens')} title={`${t('main.turnsEveryScreenBlackIncluding')} ${shortcut(lib.settings, 'blackout')}`} onClick={blackout}>{t('main.blackoutShort')}</button>
           </div>
         </div>
@@ -820,7 +849,7 @@ function App({ initial, initialLive, initialOutputs }: { initial: Library; initi
       {dialog?.kind === 'news' && <WhatsNewDialog version={dialog.version} seen={dialog.seen} onClose={() => { save({ settings: { ...lib.settings, seenVersion: dialog.version } }); close() }} />}
       {dialog?.kind === 'themes' && <ThemesDialog lib={lib} save={save} addImages={importMedia} onClose={close} />}
       {dialog?.kind === 'idle' && <IdleDialog lib={lib} save={save} addImages={importMedia} onClose={close} />}
-      {dialog?.kind === 'timer' && <TimerDialog timer={live.timer} updateLive={update} onClose={close} />}
+      {dialog?.kind === 'timer' && <TimerDialog timer={live.timer} updateLive={(p) => update(p, null)} onClose={close} />}
       {dialog?.kind === 'alert' && <AlertDialog live={live} updateLive={update} saved={lib.settings.savedAlerts} onSaved={(savedAlerts) => save({ settings: { ...lib.settings, savedAlerts } })} onClose={close} />}
       {dialog?.kind === 'outputs' && <OutputsDialog outputs={outputs} setup={(section) => setDialog({ kind: 'settings', section })} onClose={close} />}
       {dialog?.kind === 'settings' && (

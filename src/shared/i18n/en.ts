@@ -754,5 +754,10 @@ export const en: Record<Key, string> = {
   'ai.working': 'AI is working…',
   'ai.find': 'Find by meaning (AI)',
   'ai.foundNone': 'AI found no matching place.',
-  'det.ai': 'AI hint'
+  'det.ai': 'AI hint',
+  'feeds.role': 'Separate from the hall',
+  'feeds.hint': '“Hall” shows the same thing on several screens. For a screen to show something else, choose “Separate from the hall”. Then pick where to show on the right, above the live preview.',
+  'feeds.hall': 'Hall',
+  'feeds.all': 'All together',
+  'feeds.where': 'Where to show'
 }

@@ -158,7 +158,8 @@ export type PlanItem =
   | { id: string; kind: 'timer'; title: string; timer: Pick<Timer, 'kind' | 'durationMs' | 'until'> }
 
 export type Transition = 'cut' | 'fade' | 'slide' | 'up' | 'zoom' | 'zoomOut' | 'blur' | 'wipe'
-export type OutputRole = 'main' | 'stage'
+/** own: екран показує своє, окремо від зали */
+export type OutputRole = 'main' | 'stage' | 'own'
 
 export interface SavedOutput {
   displayId: number
@@ -352,7 +353,12 @@ export interface Timer {
   color?: string
 }
 
+/** Те, що в кожного екрана своє */
+export type Feed = Pick<LiveState, 'key' | 'title' | 'slide' | 'backdrop' | 'next' | 'black'>
+
 export interface LiveState {
+  /** Вміст окремих екранів за номером екрана; решта полів це зала */
+  feeds: Record<number, Feed>
   key: string | null
   /** Назва відкритого: для екрана ведучих */
   title?: string

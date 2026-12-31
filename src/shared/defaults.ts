@@ -165,6 +165,7 @@ And grace will lead me home.`
 }
 
 export const emptyLive: LiveState = {
+  feeds: {},
   key: null,
   slide: null,
   backdrop: null,

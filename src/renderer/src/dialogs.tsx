@@ -435,12 +435,14 @@ export function OutputsDialog({ outputs, setup, onClose }: { outputs: OutputsSta
               >
                 <option value="">{t('dialogs.off')}</option>
                 <option value="main">{t('dialogs.hall')}</option>
+                <option value="own">{t('feeds.role')}</option>
                 <option value="stage">{t('dialogs.stageTextForPresenters')}</option>
               </select>
             )}
           </li>
         ))}
       </ul>
+      {others.length > 0 && <p className="hint">{t('feeds.hint')}</p>}
       <div className="tools">
         <button onClick={() => setup('screens')}>{t('set.mainSetup')}</button>
         <button onClick={() => setup('stage')}>{t('stage.setup')}</button>

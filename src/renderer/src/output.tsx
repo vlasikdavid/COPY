@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { viewFor } from '../../shared/feeds'
 import type { LiveState } from '../../shared/types'
 import { LiveView } from './slides'
 import { StageView } from './stage'
@@ -13,6 +14,8 @@ function Output() {
     return off
   }, [])
   if (!live) return null
+  const own = /^#own-(\d+)$/.exec(location.hash)
+  if (own) return <LiveView live={viewFor(live, Number(own[1]))} sound />
   return location.hash === '#stage' ? <StageView live={live} /> : <LiveView live={live} sound />
 }
 

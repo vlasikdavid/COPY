@@ -2,7 +2,7 @@ import { t } from '../shared/i18n'
 import { BrowserWindow, powerSaveBlocker, screen } from 'electron'
 import type { DisplayInfo, OutputRole, OutputsState, SavedOutput } from '../shared/types'
 
-type Load = (win: BrowserWindow, role: OutputRole) => void
+type Load = (win: BrowserWindow, view: string) => void
 
 /** Вікна для зали та сцени: по одному на екран, плюс звичайне вікно, коли екран лише один. */
 export class Outputs {
@@ -139,7 +139,7 @@ export class Outputs {
       if (this.windows.get(display.id)?.win === win) this.windows.delete(display.id)
       this.sync()
     })
-    this.load(win, role)
+    this.load(win, role === 'own' ? `own-${display.id}` : role)
     this.sync()
   }
 

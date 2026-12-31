@@ -33,7 +33,7 @@ protocol.registerSchemesAsPrivileged([
 
 let operator: BrowserWindow | null = null
 
-function load(win: BrowserWindow, page: 'index' | 'output', role?: OutputRole): void {
+function load(win: BrowserWindow, page: 'index' | 'output', role?: string): void {
   const dev = process.env.ELECTRON_RENDERER_URL
   const hash = role ? `#${role}` : ''
   if (dev && !app.isPackaged) void win.loadURL(`${dev}/${page}.html${hash}`)
